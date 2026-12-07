@@ -165,4 +165,7 @@ def decidir_titulo(titulo, *, usuario, decisao, ciclo_esperado, observacao="", c
     })
     if evento != "APROVADO":
         _notificar_solicitante(titulo, evento, descricao)
+    else:
+        from financeiro.services.controle_global import agendar_envio
+        agendar_envio(titulo)
     return titulo

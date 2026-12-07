@@ -3,6 +3,7 @@ from django.urls import path
 from financeiro import views
 from financeiro.views.exportacoes import exportar
 from financeiro.views.titulos import titulo_catalogo
+from financeiro.views.controle_global import controle_global_status, titulo_reenviar_controle_global
 
 app_name = "financeiro"
 
@@ -31,6 +32,8 @@ urlpatterns = [
     path("contas-a-pagar/<int:pk>/enviar-aprovacao/", views.titulo_enviar_aprovacao, name="titulo_enviar_aprovacao"),
     path("contas-a-pagar/<int:pk>/decidir/", views.titulo_decidir, name="titulo_decidir"),
     path("contas-a-pagar/<int:pk>/cancelar/", views.titulo_cancelar, name="titulo_cancelar"),
+    path("contas-a-pagar/<int:pk>/controle-global/", titulo_reenviar_controle_global, name="titulo_reenviar_controle_global"),
+    path("integracoes/controle-global/status/", controle_global_status, name="controle_global_status"),
     path("aprovacoes/", views.aprovacoes_lista, name="aprovacoes"),
     path("aprovacoes/lote/", views.aprovacoes_lote, name="aprovacoes_lote"),
     path("previsoes/", views.previsoes_lista, name="previsoes"),

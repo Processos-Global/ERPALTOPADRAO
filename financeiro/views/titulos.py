@@ -19,7 +19,7 @@ from compras.services.valores import quantizar_moeda
 from financeiro.forms import TituloPagarForm
 from financeiro.forms.titulos import SolicitacaoAvulsaForm
 from financeiro.models import AnexoTituloPagar
-from financeiro.models import PlanoFinanceiro, TituloPagar
+from financeiro.models import EnvioControleGlobal, PlanoFinanceiro, TituloPagar
 from financeiro.services.aprovacoes import (
     CicloAprovacaoDesatualizado, decidir_titulo, enviar_para_aprovacao, interpretar_ciclo,
     previsao_aguarda_recebimento, titulo_tem_divergencia,
@@ -267,6 +267,7 @@ def _render_titulo_detalhe(request, pk, *, status=200, erro_decisao=""):
         "pode_editar": possui_acao_financeiro(request.user, "EDITAR_TITULOS"),
         "pode_aprovar": possui_acao_financeiro(request.user, "APROVAR"),
         "pode_pagar": possui_acao_financeiro(request.user, "PAGAR"),
+        "envio_cg": EnvioControleGlobal.objects.filter(titulo=titulo).first(),
     }, status=status)
 
 

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -24,7 +25,7 @@ class NotificacoesViewsTest(TestCase):
         self.assertFalse(self.notificacao.lida)
 
         self.assertContains(self.cliente.get(self.lista), f'action="{self.url}"')
-        token = self.cliente.cookies["csrftoken"].value
+        token = self.cliente.cookies[settings.CSRF_COOKIE_NAME].value
         resposta = self.cliente.post(self.url, {"csrfmiddlewaretoken": token})
         self.assertRedirects(resposta, self.notificacao.url, fetch_redirect_response=False)
         self.notificacao.refresh_from_db()

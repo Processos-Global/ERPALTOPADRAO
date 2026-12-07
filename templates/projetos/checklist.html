@@ -82,7 +82,8 @@
 (function(){
  const saveUrl="{% url 'projetos:checklist_salvar_celula' %}";
  const obraId="{{ obra.pk|default:'' }}";
- const csrf=()=>document.cookie.split('; ').find(x=>x.startsWith('csrftoken='))?.split('=')[1]||'';
+ // token vem do Django direto (o cookie tem nome proprio: CSRF_COOKIE_NAME no settings)
+ const csrf=()=>"{{ csrf_token }}";
  const escapeHtml=s=>String(s ?? '').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
 
  async function salvar(el){

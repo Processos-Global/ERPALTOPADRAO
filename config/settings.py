@@ -368,6 +368,11 @@ SESSION_COOKIE_SAMESITE = "Lax"
 
 CSRF_COOKIE_SAMESITE = "Lax"
 
+# Nomes proprios: o navegador nao separa cookie por porta, entao outro Django em 127.0.0.1
+# (ex: ControleGlobal na 8000) trocava o "csrftoken"/"sessionid" deste e dava erro 403 de CSRF.
+CSRF_COOKIE_NAME = "erpaltopadrao_csrftoken"
+SESSION_COOKIE_NAME = "erpaltopadrao_sessionid"
+
 SESSION_COOKIE_SECURE = env.bool(
     "SESSION_COOKIE_SECURE",
     default=False,
@@ -567,3 +572,12 @@ if SAARI_DRIVE_ENABLED:
     }
 
 SITE_URL = "https://www.saarigroup.app.br/"
+
+
+# ============================================================
+# INTEGRAÇÃO COM O CONTROLE GLOBAL (contas a pagar aprovadas)
+# ============================================================
+# Sem URL e segredo a integração fica desligada e nada é enviado.
+CONTROLE_GLOBAL_URL = env("CONTROLE_GLOBAL_URL", default="").rstrip("/")
+CONTROLE_GLOBAL_SEGREDO = env("CONTROLE_GLOBAL_SEGREDO", default="")
+CONTROLE_GLOBAL_TIMEOUT = env.int("CONTROLE_GLOBAL_TIMEOUT", default=10)

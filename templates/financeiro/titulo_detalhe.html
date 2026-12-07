@@ -22,7 +22,7 @@
       <button class="fin-btn fin-btn--primary">Enviar para aprovação</button>
     </form>
   {% endif %}
-  {% if pode_pagar and titulo.status == 'APROVADO' %}<a class="fin-btn fin-btn--primary" href="{% url 'financeiro:pagamento_novo' titulo.pk %}">Informar pagamento</a>{% endif %}
+  {% if pode_pagar and titulo.status == 'APROVADO' and envio_cg.situacao != 'ENVIADO' %}<a class="fin-btn fin-btn--primary" href="{% url 'financeiro:pagamento_novo' titulo.pk %}">Informar pagamento</a>{% endif %}
 </div>
 {% if erro_decisao %}<p class="fin-note" role="alert">{{ erro_decisao }}</p>{% endif %}
 {% if aguarda_recebimento %}<p class="fin-note">A solicitação financeira será encaminhada após o recebimento de Compras.</p>{% endif %}
@@ -50,6 +50,7 @@
   <aside>
     <section class="fin-section"><div class="fin-section__head"><h2>Resumo financeiro</h2></div><div class="fin-section__body"><div class="fin-summary-list"><div class="fin-summary-row"><span>Valor original</span><strong>{{ titulo.valor_original|moeda_br }}</strong></div><div class="fin-summary-row"><span>Desconto</span><strong>{{ titulo.desconto|moeda_br }}</strong></div><div class="fin-summary-row"><span>Acréscimos</span><strong>{{ titulo.acrescimos|moeda_br }}</strong></div><div class="fin-summary-row"><span>Pago</span><strong>{{ titulo.total_pago|moeda_br }}</strong></div></div><div class="fin-summary-total"><span>Saldo aberto</span><strong>{{ titulo.saldo_aberto|moeda_br }}</strong></div></div></section>
     {% include 'financeiro/_titulo_decisao.html' %}
+    {% include 'financeiro/_titulo_controle_global.html' %}
     {% if titulo.pagamento %}<section class="fin-section"><div class="fin-section__head"><h2>Pagamento</h2></div><div class="fin-section__body"><div class="fin-summary-row"><span>Data</span><strong>{{ titulo.pagamento.data_pagamento|date:"d/m/Y" }}</strong></div><div class="fin-summary-row"><span>Forma</span><strong>{{ titulo.pagamento.get_forma_display }}</strong></div><div class="fin-summary-row"><span>Status</span><strong>{{ titulo.pagamento.get_status_display }}</strong></div>{% if titulo.pagamento.comprovante %}<a class="fin-btn fin-btn--block" style="margin-top:12px" href="{% url 'financeiro:baixar_comprovante_pagamento' titulo.pagamento.pk %}" target="_blank">Abrir comprovante</a>{% endif %}</div></section>{% endif %}
   </aside>
 </div>

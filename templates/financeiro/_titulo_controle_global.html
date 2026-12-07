@@ -1,0 +1,25 @@
+{% load financeiro_extras %}{% if envio_cg %}
+<section class="fin-section" aria-labelledby="cg-titulo">
+  <div class="fin-section__head"><h2 id="cg-titulo">Controle Global</h2>
+    {% if envio_cg.situacao == 'ENVIADO' %}<span class="fin-badge fin-badge--{{ envio_cg.status_cg|status_fin_classe }}">{{ envio_cg.get_status_cg_display|default:"Enviado" }}</span>
+    {% elif envio_cg.situacao == 'ERRO' %}<span class="fin-badge fin-badge--danger">Erro no envio</span>
+    {% else %}<span class="fin-badge fin-badge--warning">Aguardando envio</span>{% endif %}
+  </div>
+  <div class="fin-section__body">
+    <div class="fin-summary-list">
+      {% if envio_cg.titulo_cg %}<div class="fin-summary-row"><span>Título no CG</span><strong>{{ envio_cg.titulo_cg }}{% if envio_cg.solicitacao_cg %} · {{ envio_cg.solicitacao_cg }}{% endif %}</strong></div>{% endif %}
+      {% if envio_cg.numero_mega %}<div class="fin-summary-row"><span>Nº no Mega</span><strong>{{ envio_cg.numero_mega }}</strong></div>{% endif %}
+      {% if envio_cg.data_lancamento_mega %}<div class="fin-summary-row"><span>Lançado no Mega</span><strong>{{ envio_cg.data_lancamento_mega|date:"d/m/Y" }}</strong></div>{% endif %}
+      {% if envio_cg.validado_approvo_em %}<div class="fin-summary-row"><span>Validado no Approvo</span><strong>{{ envio_cg.validado_approvo_em|date:"d/m/Y H:i" }}</strong></div>{% endif %}
+      {% if envio_cg.data_pagamento_cg %}<div class="fin-summary-row"><span>Pago no CG</span><strong>{{ envio_cg.data_pagamento_cg|date:"d/m/Y" }}{% if envio_cg.valor_pago_cg != None %} · {{ envio_cg.valor_pago_cg|moeda_br }}{% endif %}</strong></div>{% endif %}
+      {% if envio_cg.atualizado_cg_em %}<div class="fin-summary-row"><span>Última atualização</span><strong>{{ envio_cg.atualizado_cg_em|date:"d/m/Y H:i" }}</strong></div>{% endif %}
+    </div>
+    {% if envio_cg.ultimo_erro %}<p class="fin-note" role="alert">{{ envio_cg.ultimo_erro }}</p>{% endif %}
+    {% if pode_editar %}
+      <form method="post" action="{% url 'financeiro:titulo_reenviar_controle_global' titulo.pk %}" style="margin-top:12px">{% csrf_token %}
+        <button class="fin-btn fin-btn--block">{% if envio_cg.situacao == 'ENVIADO' %}Atualizar status{% else %}Reenviar ao Controle Global{% endif %}</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}

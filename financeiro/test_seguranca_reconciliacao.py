@@ -173,7 +173,7 @@ class SegurancaReconciliacaoFinanceiraTests(TestCase):
 
         formulario = reverse("financeiro:pagamento_novo", args=[self.titulo.pk])
         self.assertEqual(cliente.get(formulario).status_code, 200)
-        csrf = cliente.cookies["csrftoken"].value
+        csrf = cliente.cookies[settings.CSRF_COOKIE_NAME].value
         self.assertEqual(cliente.post(confirmar, headers={"X-CSRFToken": csrf}).status_code, 200)
         pagamento = Pagamento.objects.get(titulo=self.titulo)
         repeticao = cliente.post(confirmar, headers={"X-CSRFToken": csrf})
