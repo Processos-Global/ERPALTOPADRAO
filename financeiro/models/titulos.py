@@ -162,6 +162,7 @@ class TituloPagar(models.Model):
     )
     documento_numero = models.CharField(max_length=100, blank=True, db_index=True)
     arquivo_documento = models.FileField(
+        max_length=500,
         storage=private_media_storage,
         upload_to="financeiro/documentos/%Y/%m/",
         blank=True,
@@ -333,6 +334,7 @@ class AnexoTituloPagar(models.Model):
         related_name="anexos",
     )
     arquivo = models.FileField(
+        max_length=500,
         storage=private_media_storage,
         upload_to="financeiro/documentos_adicionais/%Y/%m/",
     )
