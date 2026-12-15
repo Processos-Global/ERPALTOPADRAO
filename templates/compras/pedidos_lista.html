@@ -339,9 +339,9 @@
 
                   {% if recebimento.observacao %}<div class="cp-muted" style="margin-top:8px">{{ recebimento.observacao }}</div>{% endif %}
                   {% if recebimento.arquivo_nota_fiscal %}<div style="margin-top:9px"><a class="cp-btn cp-btn--sm" href="{% url 'compras:baixar_nota_fiscal_recebimento' recebimento.pk %}" target="_blank" rel="noopener">Abrir nota fiscal</a></div>{% endif %}
-                  {% with liberacao=recebimento.liberacao_financeira %}
-                    {% if liberacao.valor_esperado != None and liberacao.status == 'DIVERGENTE' and not liberacao.titulo_id %}
-                      <p class="cp-muted" role="status">Pendência financeira. {{ liberacao.divergencia }}</p>
+                  {% with pendencia=recebimento.pendencia_fiscal %}
+                    {% if pendencia %}
+                      <p class="cp-muted" role="status">Documento pendente. {{ pendencia }}</p>
                       {% if pode_receber_pedidos %}{% include 'compras/_corrigir_recebimento.html' %}{% endif %}
                     {% endif %}
                   {% endwith %}

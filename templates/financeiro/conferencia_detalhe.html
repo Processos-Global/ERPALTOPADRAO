@@ -1,0 +1,172 @@
+{% extends "financeiro/base_financeiro.html" %}
+{% load financeiro_extras saari_contexto compras_acesso l10n %}
+{% block financeiro_title %}Conferência {{ titulo.numero }}{% endblock %}
+{% block breadcrumbs %}<nav class="saari-breadcrumbs" aria-label="Caminho da página"><ol><li><a href="{% url 'financeiro:dashboard' %}">Financeiro</a></li><li><a href="{% url 'financeiro:conferencia' %}">Conferência</a></li><li aria-current="page">{{ titulo.numero }}</li></ol></nav>{% endblock %}
+{% block fin_cabecalho %}
+{% retorno_listagem request 'financeiro:conferencia' 'financeiro:titulos' 'financeiro:agenda' 'financeiro:dashboard' as voltar_url %}
+{% with situacao=titulo|situacao_conferencia %}
+<header class="fin-conta">
+  <div>
+    <span class="fin-eyebrow">Conferência da conta {{ titulo.numero }}</span>
+    <h1>{{ titulo.beneficiario_exibicao }}</h1>
+    <p class="fin-conta__linha"><span class="fin-badge fin-badge--{{ titulo.status|status_fin_classe }}">{{ titulo.get_status_display }}</span><span class="fin-badge fin-badge--{{ situacao.classe }}">{{ situacao.rotulo }}</span><span>{{ titulo.obra.nome|default:"Sem obra" }}</span><span>{% if pedido %}Pedido {{ pedido.numero }}{% else %}{{ titulo.origem_detalhe }}{% endif %}</span><span>Parcela {{ titulo.rotulo_parcela }}</span><span>Vencimento {{ titulo.vencimento|date:"d/m/Y"|default:"a definir" }}</span></p>
+  </div>
+  <div class="fin-conta__valor"><span>Valor a pagar</span><strong>{{ titulo.valor_liquido|moeda_br }}</strong></div>
+  <div class="fin-conta__acoes">
+    <a class="fin-btn fin-btn--sm" href="{{ voltar_url }}">Voltar</a>
+    {% if pedido %}{% pode_compras 'VISUALIZAR' as ver_pedido %}{% if ver_pedido %}<a class="fin-btn fin-btn--sm" href="{% url 'compras:pedidos_processo' pedido.processo_id %}#pedido-{{ pedido.pk|unlocalize }}">Abrir pedido em Compras</a>{% endif %}{% endif %}
+  </div>
+</header>
+{% endwith %}
+{% endblock %}
+
+{% block financeiro_content %}
+{% etapas_da_conta titulo as etapas %}{% include 'financeiro/_etapas.html' %}
+
+{% if ultima_devolucao %}
+<div class="fin-alerta fin-alerta--danger" role="status"><svg class="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+  <div><strong>{% if ultima_devolucao.decisao == 'REJEITADO' %}Reprovada{% else %}Correção solicitada{% endif %} por {{ ultima_devolucao.usuario|nome_usuario }} em {{ ultima_devolucao.criado_em|date:"d/m/Y H:i" }}</strong><p>{{ ultima_devolucao.observacao|default:"Sem justificativa registrada."|linebreaksbr }}</p></div>
+</div>
+{% endif %}
+{% if form.errors %}
+<div class="fin-form-errors" role="alert"><strong>A conferência não foi salva.</strong> {{ form.non_field_errors }}{% for campo in form %}{% if campo.errors %}<div>{{ campo.label }}: {{ campo.errors|join:" " }}</div>{% endif %}{% endfor %}</div>
+{% endif %}
+
+<nav class="fin-ancoras" aria-label="Seções da conferência">
+  <a href="#pedido">Pedido e fornecedor</a><a href="#composicao">Composição comercial</a><a href="#parcela">Parcela</a><a href="#pagamento">Dados financeiros</a><a href="#documentos">Documentação</a><a href="#parcelas">Parcelas relacionadas</a><a href="#pendencias">Pendências e divergências</a><a href="#historico">Histórico</a>
+</nav>
+
+<section class="fin-section" id="pedido" aria-labelledby="t-pedido">
+  <div class="fin-section__head"><h2 id="t-pedido">Pedido e fornecedor</h2></div>
+  <div class="fin-section__body">
+    <dl class="fin-dados">
+      <div><dt>Pedido{{ pedidos|length|pluralize }}</dt><dd>{% for item in pedidos %}{{ item.numero }}{% if not forloop.last %}, {% endif %}{% empty %}{{ titulo.origem_detalhe|default:"—" }}{% endfor %}</dd></div>
+      <div><dt>Processo de compra</dt><dd>{{ pedidos.0.processo.numero|default:"—" }}</dd></div>
+      <div><dt>Emissão do pedido</dt><dd>{{ pedidos.0.data|date:"d/m/Y"|default:"—" }}</dd></div>
+      <div><dt>Obra{% if pedidos|length > 1 %}s{% endif %}</dt><dd>{% if pedido %}{{ pedido.obra.nome }}{% else %}{{ titulo.obra.nome|default:"—" }}{% endif %}</dd></div>
+      <div><dt>Fornecedor</dt><dd>{{ titulo.fornecedor.nome_exibicao|default:titulo.beneficiario_exibicao }}{% if titulo.fornecedor.documento %}<small>{{ titulo.fornecedor.documento }}</small>{% endif %}</dd></div>
+      <div><dt>Responsável pela compra</dt><dd>{% if pedidos.0.responsavel %}{{ pedidos.0.responsavel|nome_usuario }}{% else %}{{ pedidos.0.processo.comprador|nome_usuario }}{% endif %}</dd></div>
+      <div class="fin-dados__todo"><dt>O que está sendo pago</dt><dd class="fin-texto">{{ titulo|o_que_se_paga }}</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="fin-section" id="composicao" aria-labelledby="t-composicao">
+  <div class="fin-section__head"><div><h2 id="t-composicao">Composição comercial</h2><p>Definida em Compras. O Financeiro consulta, mas não altera estes valores.</p></div></div>
+  {% include 'financeiro/_conta_composicao.html' %}
+</section>
+
+<form method="post" id="conferencia-form" data-fin-catalogo-url="{% url 'financeiro:titulo_catalogo' %}" data-contratado="{{ titulo.valor_contratado|default_if_none:''|unlocalize }}" {% if form.errors %}data-com-erros="1"{% endif %}>
+  {% csrf_token %}
+  <section class="fin-section" id="parcela" aria-labelledby="t-parcela">
+    <div class="fin-section__head"><h2 id="t-parcela">Parcela {{ titulo.rotulo_parcela }}</h2>{% if titulo.parcela_descricao and titulo.parcela_descricao != "Parcela "|add:titulo.rotulo_parcela %}<span class="fin-muted">{{ titulo.parcela_descricao }}</span>{% endif %}</div>
+    <div class="fin-section__body">
+      <div class="fin-form-grid fin-form-grid--3">
+        <div class="fin-field"><label>Valor contratado da parcela</label><strong>{% if titulo.valor_contratado != None %}{{ titulo.valor_contratado|moeda_br }}{% else %}Não informado{% endif %}</strong><small class="fin-help">{{ titulo.condicao_pagamento }}</small></div>
+        {% include 'financeiro/_campo_solicitacao.html' with campo=form.vencimento %}
+        {% include 'financeiro/_campo_solicitacao.html' with campo=form.valor_original %}
+        {% include 'financeiro/_campo_solicitacao.html' with campo=form.desconto %}
+        {% include 'financeiro/_campo_solicitacao.html' with campo=form.juros %}
+        {% include 'financeiro/_campo_solicitacao.html' with campo=form.multa %}
+        {% include 'financeiro/_campo_solicitacao.html' with campo=form.outros_acrescimos %}
+        <div class="fin-field--full" data-motivo-ajuste {% if not form.motivo_ajuste.errors %}hidden{% endif %}>{% include 'financeiro/_campo_solicitacao.html' with campo=form.motivo_ajuste %}<small class="fin-help">O valor anterior, o novo, o motivo e o responsável ficam registrados no histórico.</small></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="fin-section" id="pagamento" aria-labelledby="t-pagamento">
+    <div class="fin-section__head"><h2 id="t-pagamento">Dados financeiros</h2></div>
+    <div class="fin-section__body">
+      <div class="fin-form-grid fin-form-grid--3">
+        {% for campo in form %}{% if campo.name == 'plano_financeiro' or campo.name == 'documento_numero' or campo.name == 'data_emissao' or campo.name == 'competencia' or campo.name == 'meio_pagamento' %}{% include 'financeiro/_campo_solicitacao.html' %}{% endif %}{% endfor %}
+      </div>
+      <h3 class="fin-docs-grupo">Beneficiário e dados bancários</h3>
+      <div class="fin-form-grid fin-form-grid--3">
+        {% for campo in form %}{% if 'beneficiario_' in campo.name %}{% include 'financeiro/_campo_solicitacao.html' %}{% endif %}{% endfor %}
+      </div>
+      <div class="fin-form-grid">{% include 'financeiro/_campo_solicitacao.html' with campo=form.observacao largura_total=True %}</div>
+    </div>
+  </section>
+</form>
+
+<section class="fin-section" id="documentos" aria-labelledby="t-documentos">
+  <div class="fin-section__head"><h2 id="t-documentos">Documentação</h2>
+    {% if pode_editar and anexos and relacionadas|length > 1 %}<form method="post" action="{% url 'financeiro:conferencia_compartilhar' titulo.pk %}">{% csrf_token %}<button class="fin-btn fin-btn--sm" data-exige-salvo>Usar nas demais parcelas</button></form>{% endif %}
+  </div>
+  <div class="fin-section__body">
+    {% include 'financeiro/_conta_documentos.html' with editavel=pode_editar %}
+    {% if pode_editar %}
+    <form class="fin-anexar" method="post" enctype="multipart/form-data" action="{% url 'financeiro:conferencia_anexar' titulo.pk %}">{% csrf_token %}
+      <div class="fin-field"><label for="{{ form_anexos.tipo.id_for_label }}">Tipo</label><select class="fin-control" name="tipo" id="{{ form_anexos.tipo.id_for_label }}" data-no-search>{% for codigo, rotulo in form_anexos.tipo.field.choices %}<option value="{{ codigo }}">{{ rotulo }}</option>{% endfor %}</select></div>
+      <div class="fin-field"><label for="arquivos-conta">Arquivos</label><input class="fin-control" id="arquivos-conta" type="file" name="arquivos" multiple required></div>
+      <button class="fin-btn" data-exige-salvo>Anexar</button>
+      {% if relacionadas|length > 1 %}<label class="fin-check-linha"><input type="checkbox" name="compartilhar" value="1"> Usar também nas demais parcelas deste pedido</label>{% endif %}
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="fin-section" id="parcelas" aria-labelledby="t-parcelas">
+  <div class="fin-section__head"><h2 id="t-parcelas">Parcelas relacionadas</h2>
+    {% if pode_editar %}<div class="fin-actions">
+      {% if parcelas_sem_data %}<button class="fin-btn fin-btn--sm" type="button" data-abrir-dialogo="data-base" data-exige-salvo>Calcular vencimentos</button>{% endif %}
+      {% if pode_parcelar %}<button class="fin-btn fin-btn--sm" type="button" data-abrir-dialogo="parcelamento" data-exige-salvo>Definir parcelamento</button>{% endif %}
+    </div>{% endif %}
+  </div>
+  {% include 'financeiro/_conta_parcelas.html' %}
+</section>
+
+<section class="fin-section" id="pendencias" aria-labelledby="t-pendencias">
+  <div class="fin-section__head"><h2 id="t-pendencias">Pendências e divergências</h2></div>
+  <div class="fin-section__body">
+    {% if obrigatorias %}<div class="fin-alerta fin-alerta--warn"><svg class="icon" aria-hidden="true"><use href="#icon-tools"></use></svg><div><strong>Falta preencher para concluir</strong><ul>{% for item in obrigatorias %}<li>{{ item }}</li>{% endfor %}</ul></div></div>{% endif %}
+    {% if divergencias %}<div class="fin-alerta fin-alerta--danger"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg><div><strong>Diferenças em relação a Compras</strong><ul>{% for item in divergencias %}<li>{{ item }}</li>{% endfor %}</ul></div></div>{% endif %}
+    {% if not anexos and not titulo.arquivo_documento %}<div class="fin-alerta fin-alerta--info"><svg class="icon" aria-hidden="true"><use href="#icon-file"></use></svg><div><strong>Nenhum documento vinculado</strong><p>A conta pode seguir sem nota fiscal, desde que a justificativa fique registrada.</p></div></div>{% endif %}
+    {% if not obrigatorias and not divergencias and anexos %}<div class="fin-alerta fin-alerta--ok"><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg><div><strong>Nenhuma pendência ou divergência</strong></div></div>{% endif %}
+    {% if pode_editar and not titulo.conferido_em %}{% if divergencias or not anexos and not titulo.arquivo_documento or justificativa %}
+      <div class="fin-field"><label for="justificativa">Justificativa para concluir</label><textarea class="fin-control" id="justificativa" name="justificativa" maxlength="500" form="conferencia-form">{{ justificativa }}</textarea><small class="fin-help">Obrigatória para concluir com divergência ou sem documento. Quem aprova verá este texto.</small></div>
+    {% endif %}{% elif titulo.justificativa_conferencia %}<dl class="fin-dados"><div class="fin-dados__todo"><dt>Justificativa registrada</dt><dd class="fin-texto">{{ titulo.justificativa_conferencia }}</dd></div></dl>{% endif %}
+  </div>
+</section>
+
+<section class="fin-section" id="historico" aria-labelledby="t-historico">
+  <div class="fin-section__head"><h2 id="t-historico">Histórico</h2></div>
+  <div class="fin-section__body">{% include 'financeiro/_conta_historico.html' %}</div>
+</section>
+
+<div class="fin-selecao fin-selecao--conta">
+  <dl class="fin-selecao__dados"><div><dt>Valor a pagar</dt><dd data-valor-a-pagar>{{ titulo.valor_liquido|moeda_br }}</dd></div>{% if titulo.valor_contratado != None %}<div><dt>Comparação com Compras</dt><dd data-diferenca>—</dd></div>{% endif %}
+    {% if titulo.conferido_em %}<div><dt>Conferência concluída por</dt><dd>{{ titulo.conferido_por|nome_usuario }} em {{ titulo.conferido_em|date:"d/m/Y H:i" }}</dd></div>{% endif %}</dl>
+  {% if pode_editar %}
+  <div class="fin-actions">
+    <button class="fin-btn" form="conferencia-form" name="acao" value="salvar">Salvar conferência</button>
+    <button class="fin-btn {% if not titulo.conferido_em %}fin-btn--primary{% endif %}" form="conferencia-form" name="acao" value="finalizar" {% if titulo.conferido_em %}disabled title="A conferência já foi concluída."{% endif %}>Finalizar conferência</button>
+    <form method="post" action="{% url 'financeiro:titulo_enviar_aprovacao' titulo.pk %}">{% csrf_token %}<button class="fin-btn {% if titulo.conferido_em %}fin-btn--primary{% endif %}" {% if titulo.conferido_em %}data-exige-salvo data-confirmar="Enviar a conta {{ titulo.numero }}, de {{ titulo.valor_liquido|moeda_br }}, para aprovação?"{% else %}disabled title="Finalize a conferência antes de enviar."{% endif %}>Enviar para aprovação</button></form>
+  </div>
+  {% else %}<span class="fin-muted">Seu acesso permite apenas consultar.</span>{% endif %}
+</div>
+
+{% if pode_editar and parcelas_sem_data %}
+<dialog class="fin-dialogo" id="data-base" aria-labelledby="t-data-base">
+  <form method="post" action="{% url 'financeiro:conferencia_data_base' titulo.pk %}">{% csrf_token %}
+    <div class="fin-dialogo__head"><h2 id="t-data-base">Calcular vencimentos</h2></div>
+    <div class="fin-dialogo__body"><p>O pedido foi contratado com prazos em dias. Informe a data a partir da qual eles contam, como a emissão da nota fiscal.</p>
+      <div class="fin-field"><label for="campo-data-base">Data-base</label><input class="fin-control" id="campo-data-base" type="date" name="data_base" required></div>
+      <ul class="fin-selecionadas">{% for conta in parcelas_sem_data %}<li><span>Parcela {{ conta.rotulo_parcela }}<small>{{ conta.dados_origem.base.dias }} dias após a data-base</small></span><span>{{ conta.valor_liquido|moeda_br }}</span></li>{% endfor %}</ul></div>
+    <div class="fin-dialogo__acoes"><button class="fin-btn" type="button" data-fechar-dialogo>Voltar</button><button class="fin-btn fin-btn--primary">Aplicar vencimentos</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% if pode_editar and pode_parcelar %}
+<dialog class="fin-dialogo" id="parcelamento" aria-labelledby="t-parcelamento">
+  <form method="post" id="parcelamento-form" action="{% url 'financeiro:conferencia_parcelamento' titulo.pk %}" data-total="{{ pedido.valor_total|unlocalize }}">{% csrf_token %}
+    <div class="fin-dialogo__head"><h2 id="t-parcelamento">Definir parcelamento</h2></div>
+    <div class="fin-dialogo__body"><p>Registre as parcelas conforme a condição contratada: <strong>{{ pedido.condicao_pagamento|default:"não informada" }}</strong>. O total do pedido, {{ pedido.valor_total|moeda_br }}, não muda.</p>
+      <div class="fin-parcelas-editor" data-linhas>{% for conta in relacionadas %}<div class="fin-parcelas-editor__linha" data-linha><span class="fin-muted">{{ forloop.counter }}</span><input class="fin-control" name="parcela_valor" inputmode="decimal" required aria-label="Valor da parcela" value="{{ conta.valor_contratado|default:conta.valor_original|numero_br }}"><input class="fin-control" type="date" name="parcela_data" aria-label="Vencimento da parcela" value="{{ conta.vencimento|date:'Y-m-d' }}"><button class="fin-btn fin-btn--icone" type="button" data-remover aria-label="Remover parcela">×</button></div>{% endfor %}</div>
+      <div><button class="fin-btn fin-btn--sm" type="button" data-adicionar>Adicionar parcela</button></div>
+      <p data-restante role="status"></p></div>
+    <div class="fin-dialogo__acoes"><button class="fin-btn" type="button" data-fechar-dialogo>Voltar</button><button class="fin-btn fin-btn--primary" data-confirmar>Salvar parcelamento</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

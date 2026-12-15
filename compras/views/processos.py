@@ -1669,7 +1669,7 @@ def lista_pedidos(request):
             Prefetch("anexos", queryset=PedidoCompraAnexo.objects.select_related("enviado_por")),
             Prefetch(
                 "recebimentos",
-                queryset=RecebimentoPedido.objects.select_related("usuario", "liberacao_financeira")
+                queryset=RecebimentoPedido.objects.select_related("usuario")
                 .prefetch_related("itens__item_pedido"),
             ),
         )

@@ -1,57 +1,138 @@
-{% extends "financeiro/base_financeiro.html" %}{% load financeiro_extras saari_contexto compras_acesso l10n %}
+{% extends "financeiro/base_financeiro.html" %}
+{% load financeiro_extras saari_contexto compras_acesso l10n %}
 {% block financeiro_title %}{{ titulo.numero }}{% endblock %}
-{% block breadcrumbs %}{% endblock %}
-{% block financeiro_content %}
-{% retorno_listagem request 'financeiro:titulos' 'financeiro:aprovacoes' 'financeiro:agenda' 'financeiro:pagamentos' 'financeiro:dashboard' as voltar_url %}
-<div class="fin-detail-head">
+{% block breadcrumbs %}<nav class="saari-breadcrumbs" aria-label="Caminho da página"><ol><li><a href="{% url 'financeiro:dashboard' %}">Financeiro</a></li><li><a href="{% url 'financeiro:titulos' %}">Contas a pagar</a></li><li aria-current="page">{{ titulo.numero }}</li></ol></nav>{% endblock %}
+{% block fin_cabecalho %}
+{% retorno_listagem request 'financeiro:titulos' 'financeiro:aprovacoes' 'financeiro:agenda' 'financeiro:pagamentos' 'financeiro:dashboard' 'financeiro:conferencia' 'financeiro:relatorios_pagamento' as voltar_url %}
+<header class="fin-conta">
   <div>
-    <nav class="saari-breadcrumbs" aria-label="Caminho da página"><ol><li><a href="{% url 'financeiro:dashboard' %}">Financeiro</a></li><li><a href="{% url 'financeiro:titulos' %}">Contas a pagar</a></li><li aria-current="page">{{ titulo.numero }}</li></ol></nav>
+    <span class="fin-eyebrow">Conta a pagar {{ titulo.numero }}</span>
     <h1>{{ titulo.beneficiario_exibicao }}</h1>
-    <p>{{ titulo.get_origem_display }} · {{ titulo.descricao }}{% if titulo.origem_detalhe %} · {{ titulo.origem_detalhe }}{% endif %}</p>
+    <p class="fin-conta__linha"><span class="fin-badge fin-badge--{{ titulo.status|status_fin_classe }}">{{ titulo.get_status_display }}</span>{% if titulo.esta_vencido %}<span class="fin-badge fin-badge--danger">Vencida há {{ titulo.dias_em_atraso }} dia{{ titulo.dias_em_atraso|pluralize }}</span>{% endif %}<span>{{ titulo.obra.nome|default:"Sem obra" }}</span><span>{{ titulo.get_origem_display }}</span><span>Parcela {{ titulo.rotulo_parcela }}</span><span>Vencimento {{ titulo.vencimento|date:"d/m/Y"|default:"a definir" }}</span></p>
   </div>
-  <div class="fin-detail-head__money"><strong>{{ titulo.valor_liquido|moeda_br }}</strong><span class="fin-badge fin-badge--{{ titulo.status|status_fin_classe }}">{{ titulo.get_status_display }}</span>{% if titulo.esta_vencido %}<span class="fin-badge fin-badge--danger">Vencida há {{ titulo.dias_em_atraso }} dia{{ titulo.dias_em_atraso|pluralize }}</span>{% endif %}</div>
-</div>
-<div class="fin-detail-actions">
-  <a class="fin-btn" href="{{ voltar_url }}">Voltar</a>
-  {% if titulo.pedido_id %}{% pode_compras 'VISUALIZAR' as visualizar_pedido %}{% if visualizar_pedido %}
-    <a class="fin-btn" href="{% url 'compras:pedidos_processo' titulo.pedido.processo_id %}#pedido-{{ titulo.pedido_id|unlocalize }}">Pedido de origem</a>
-  {% endif %}{% endif %}
-  {% if pode_editar and titulo.status != 'PAGO' %}<a class="fin-btn" href="{% url 'financeiro:titulo_editar' titulo.pk %}">Editar</a>{% endif %}
-  {% if pode_editar and pode_reenviar %}
-    <form method="post" action="{% url 'financeiro:titulo_enviar_aprovacao' titulo.pk %}">{% csrf_token %}
-      <button class="fin-btn fin-btn--primary">Enviar para aprovação</button>
-    </form>
-  {% endif %}
-  {% if pode_pagar and titulo.status == 'APROVADO' and envio_cg.situacao != 'ENVIADO' %}<a class="fin-btn fin-btn--primary" href="{% url 'financeiro:pagamento_novo' titulo.pk %}">Informar pagamento</a>{% endif %}
-</div>
-{% if erro_decisao %}<p class="fin-note" role="alert">{{ erro_decisao }}</p>{% endif %}
-{% if aguarda_recebimento %}<p class="fin-note">A solicitação financeira será encaminhada após o recebimento de Compras.</p>{% endif %}
-{% if titulo.integrada or titulo.parcela_total > 1 %}<div class="fin-context"><div class="fin-context__item"><span class="fin-context__label">Origem</span><span class="fin-context__value">{{ titulo.get_origem_display }}</span></div><div class="fin-context__item"><span class="fin-context__label">Parcela</span><span class="fin-context__value">{{ titulo.rotulo_parcela }}{% if titulo.parcela_descricao %} · {{ titulo.parcela_descricao }}{% endif %}</span></div><div class="fin-context__item"><span class="fin-context__label">Gatilho</span><span class="fin-context__value">{{ titulo.gatilho_pagamento|default:"—" }}</span></div><div class="fin-context__item"><span class="fin-context__label">Pedido / processo</span><span class="fin-context__value">{{ titulo.origem_detalhe|default:"—" }}</span></div><div class="fin-context__item"><span class="fin-context__label">Condição</span><span class="fin-context__value">{{ titulo.condicao_pagamento|default:"—" }}</span></div></div>{% endif %}
-<div class="fin-grid-2">
-  <main>
-    <section class="fin-section"><div class="fin-section__head"><div><h2>Dados da conta</h2><p>Informações principais da obrigação financeira.</p></div></div><div class="fin-section__body"><div class="fin-data-grid"><div class="fin-data"><span>Beneficiário</span><strong>{{ titulo.beneficiario_exibicao }}</strong>{% if titulo.beneficiario_documento %}<small class="fin-muted">{{ titulo.beneficiario_documento }}</small>{% endif %}</div><div class="fin-data"><span>Obra</span><strong>{{ titulo.obra|default:"—" }}</strong></div><div class="fin-data"><span>Vencimento</span><strong>{{ titulo.vencimento|date:"d/m/Y"|default:"Não definido" }}</strong></div><div class="fin-data"><span>Documento</span><strong>{{ titulo.documento_numero|default:"—" }}</strong></div><div class="fin-data"><span>Classificação</span><strong>{{ titulo.plano_financeiro.caminho|default:"—" }}</strong></div><div class="fin-data"><span>Valor original</span><strong>{{ titulo.valor_original|moeda_br }}</strong></div></div>{% if titulo.especificacao_pagamento %}<div class="fin-note"><strong>O que está sendo pago</strong><br>{{ titulo.especificacao_pagamento|linebreaksbr }}</div>{% endif %}{% if titulo.observacao %}<div class="fin-note">{{ titulo.observacao|linebreaksbr }}</div>{% endif %}{% if titulo.arquivo_documento or titulo.anexos.exists or anexos_pedido or notas_fiscais_pedido %}<div style="margin-top:16px"><strong style="display:block;margin-bottom:8px">Documentos anexados</strong><div style="display:flex;flex-wrap:wrap;gap:8px">{% if titulo.arquivo_documento %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:baixar_documento_titulo' titulo.pk %}" target="_blank" rel="noopener">Documento anterior</a>{% endif %}{% for anexo in titulo.anexos.all %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:baixar_anexo_titulo' titulo.pk anexo.pk %}" target="_blank" rel="noopener">{{ anexo.nome_original|default:"Anexo" }}</a>{% endfor %}{% for anexo in anexos_pedido %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:baixar_anexo_pedido_titulo' titulo.pk anexo.pk %}" target="_blank" rel="noopener">Pedido · {{ anexo.nome_arquivo }}</a>{% endfor %}{% for recebimento in notas_fiscais_pedido %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:baixar_nota_fiscal_pedido_titulo' titulo.pk recebimento.pk %}" target="_blank" rel="noopener">NF · {{ recebimento.nome_arquivo_nota_fiscal }}</a>{% endfor %}</div>{% if anexos_pedido or notas_fiscais_pedido %}<small class="fin-muted" style="display:block;margin-top:8px">Os arquivos identificados como Pedido/NF são herdados automaticamente do módulo de Compras.</small>{% endif %}</div>{% endif %}</div></section>
-    {% if origem_recebimento %}
-      {% include 'financeiro/_titulo_origem_recebimento.html' %}
-    {% elif titulo.pedido_id and not titulo.recebimento_id %}
-      <section class="fin-section">
-        <div class="fin-section__head"><h2>Documentos do pedido</h2><strong>{{ valor_documentado_pedido|moeda_br }}</strong></div>
-        <div class="fin-section__body--flush fin-table-wrap">
-          <table class="fin-table">
-            <thead><tr><th scope="col">Data</th><th scope="col">NF</th><th scope="col" class="fin-money">Valor</th></tr></thead>
-            <tbody>{% for r in recebimentos %}
-              <tr><td>{{ r.criado_em|date:"d/m/Y H:i" }}</td><td>{{ r.numero_nota_fiscal|default:"Sem número" }}</td><td class="fin-money">{% if r.valor_total_nota != None %}{{ r.valor_total_nota|moeda_br }}{% else %}—{% endif %}</td></tr>
-            {% empty %}<tr><td colspan="3" class="fin-empty">Nenhuma NF recebida</td></tr>{% endfor %}</tbody>
-          </table>
-        </div>
-      </section>
+  <div class="fin-conta__valor"><span>Valor a pagar</span><strong>{{ titulo.valor_liquido|moeda_br }}</strong></div>
+  <div class="fin-conta__acoes">
+    <a class="fin-btn fin-btn--sm" href="{{ voltar_url }}">Voltar</a>
+    {% if pedido %}{% pode_compras 'VISUALIZAR' as visualizar_pedido %}{% if visualizar_pedido %}<a class="fin-btn fin-btn--sm" href="{% url 'compras:pedidos_processo' pedido.processo_id %}#pedido-{{ pedido.pk|unlocalize }}">Abrir pedido em Compras</a>{% endif %}{% endif %}
+    {% if titulo.exige_conferencia and titulo.em_conferencia %}<a class="fin-btn fin-btn--sm fin-btn--primary" href="{% url 'financeiro:conferencia_detalhe' titulo.pk %}">Abrir conferência</a>
+    {% elif pode_editar and titulo.status != 'CANCELADO' and not titulo.esta_pago and envio_cg.situacao != 'ENVIADO' %}
+      {% if pode_reabrir_conferencia %}<button class="fin-btn fin-btn--sm" type="button" data-abrir-dialogo="reabrir">Voltar para conferência</button>
+      {% else %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:titulo_editar' titulo.pk %}">Editar</a>{% endif %}
     {% endif %}
-    <section class="fin-section"><div class="fin-section__head"><h2>Histórico</h2></div><div class="fin-section__body"><div class="fin-timeline">{% for h in titulo.historico.all %}<div class="fin-timeline__item"><strong>{{ h.descricao }}</strong><small>{{ h.criado_em|date:"d/m/Y H:i" }}{% if h.usuario %} · {{ h.usuario }}{% endif %}</small></div>{% empty %}<div class="fin-empty">Sem histórico.</div>{% endfor %}</div></div></section>
-  </main>
+    {% if pode_editar and pode_reenviar %}<form method="post" action="{% url 'financeiro:titulo_enviar_aprovacao' titulo.pk %}">{% csrf_token %}<button class="fin-btn fin-btn--sm fin-btn--primary">Enviar para aprovação</button></form>{% endif %}
+    {% if pode_pagar and titulo.status == 'APROVADO' and envio_cg.situacao != 'ENVIADO' %}<a class="fin-btn fin-btn--sm fin-btn--primary" href="{% url 'financeiro:pagamento_novo' titulo.pk %}">Informar pagamento</a>{% endif %}
+  </div>
+</header>
+{% endblock %}
+
+{% block financeiro_content %}
+{% etapas_da_conta titulo as etapas %}{% if etapas %}{% include 'financeiro/_etapas.html' %}{% endif %}
+{% if erro_decisao %}<p class="fin-form-errors" role="alert">{{ erro_decisao }}</p>{% endif %}
+{% if ultima_devolucao %}
+<div class="fin-alerta fin-alerta--danger"><svg class="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg><div><strong>{% if ultima_devolucao.decisao == 'REJEITADO' %}Reprovada{% else %}Correção solicitada{% endif %} por {{ ultima_devolucao.usuario|nome_usuario }} em {{ ultima_devolucao.criado_em|date:"d/m/Y H:i" }}</strong><p>{{ ultima_devolucao.observacao|default:"Sem justificativa registrada."|linebreaksbr }}</p></div></div>
+{% endif %}
+{% if divergencias %}
+<div class="fin-alerta fin-alerta--warn"><svg class="icon" aria-hidden="true"><use href="#icon-search"></use></svg>
+  <div><strong>Diferenças em relação a Compras</strong><ul>{% for item in divergencias %}<li>{{ item }}</li>{% endfor %}</ul>
+    {% if titulo.justificativa_conferencia %}<p>Justificativa da conferência: {{ titulo.justificativa_conferencia }}</p>{% endif %}
+    {% if pode_editar and titulo.pendencias_origem and not titulo.em_conferencia %}<p><button class="fin-btn fin-btn--sm" type="button" data-abrir-dialogo="tratar">Registrar tratamento</button></p>{% endif %}</div>
+</div>
+{% elif titulo.justificativa_conferencia %}
+<div class="fin-alerta fin-alerta--info"><svg class="icon" aria-hidden="true"><use href="#icon-file"></use></svg><div><strong>Justificativa da conferência</strong><p>{{ titulo.justificativa_conferencia }}</p></div></div>
+{% endif %}
+
+<nav class="fin-ancoras" aria-label="Seções da conta">
+  <a href="#resumo">Resumo</a>{% if pedidos %}<a href="#composicao">Composição comercial</a>{% endif %}<a href="#pagamento">Pagamento</a><a href="#documentos">Documentação</a>{% if relacionadas|length > 1 %}<a href="#parcelas">Parcelas</a>{% endif %}<a href="#historico">Histórico</a>
+</nav>
+
+<div class="fin-grid-2">
+  <div>
+    <section class="fin-section" id="resumo" aria-labelledby="t-resumo">
+      <div class="fin-section__head"><h2 id="t-resumo">Resumo</h2></div>
+      <div class="fin-section__body">
+        <dl class="fin-dados">
+          <div><dt>Fornecedor ou beneficiário</dt><dd>{{ titulo.beneficiario_exibicao }}{% if titulo.beneficiario_documento %}<small>{{ titulo.beneficiario_documento }}</small>{% endif %}</dd></div>
+          <div><dt>Obra</dt><dd>{{ titulo.obra.nome|default:"—" }}</dd></div>
+          <div><dt>Pedido e processo</dt><dd>{% for item in pedidos %}{{ item.numero }}{% if not forloop.last %}, {% endif %}{% empty %}{{ titulo.origem_detalhe|default:"—" }}{% endfor %}{% if pedidos %}<small>{{ pedidos.0.processo.numero }}</small>{% endif %}</dd></div>
+          <div><dt>Apropriação</dt><dd>{{ titulo.plano_financeiro.caminho|default:"—" }}</dd></div>
+          <div><dt>Documento</dt><dd>{{ titulo.documento_numero|default:"—" }}</dd></div>
+          <div><dt>Condição contratada</dt><dd>{{ titulo.condicao_pagamento|default:"—" }}</dd></div>
+          {% if titulo.conferido_em %}<div><dt>Conferida por</dt><dd>{{ titulo.conferido_por|nome_usuario }}<small>{{ titulo.conferido_em|date:"d/m/Y H:i" }}</small></dd></div>{% endif %}
+          <div class="fin-dados__todo"><dt>O que está sendo pago</dt><dd class="fin-texto">{{ titulo|o_que_se_paga }}</dd></div>
+          {% if titulo.observacao %}<div class="fin-dados__todo"><dt>Observações</dt><dd class="fin-texto">{{ titulo.observacao }}</dd></div>{% endif %}
+        </dl>
+      </div>
+    </section>
+    {% if pedidos %}
+    <section class="fin-section" id="composicao" aria-labelledby="t-composicao">
+      <div class="fin-section__head"><h2 id="t-composicao">Composição comercial</h2></div>
+      {% include 'financeiro/_conta_composicao.html' %}
+    </section>
+    {% endif %}
+    {% if origem_recebimento %}{% include 'financeiro/_titulo_origem_recebimento.html' %}{% endif %}
+    <section class="fin-section" id="pagamento" aria-labelledby="t-pagamento">
+      <div class="fin-section__head"><h2 id="t-pagamento">Pagamento</h2></div>
+      <div class="fin-section__body">
+        <dl class="fin-dados">
+          <div><dt>Forma de pagamento</dt><dd>{{ titulo.get_meio_pagamento_display|default:"Não informada" }}</dd></div>
+          <div><dt>Banco, agência e conta</dt><dd>{{ titulo.beneficiario_banco|default:"—" }}{% if titulo.beneficiario_agencia or titulo.beneficiario_conta_corrente %}<small>Ag. {{ titulo.beneficiario_agencia|default:"—" }} · C/C {{ titulo.beneficiario_conta_corrente|default:"—" }}{% if titulo.beneficiario_operacao %} · Op. {{ titulo.beneficiario_operacao }}{% endif %}</small>{% endif %}</dd></div>
+          <div><dt>Chave PIX</dt><dd>{{ titulo.beneficiario_pix|default:"—" }}</dd></div>
+          <div><dt>Titular</dt><dd>{{ titulo.beneficiario_titular|default:titulo.beneficiario_exibicao }}</dd></div>
+          {% if titulo.pagamento %}
+            <div><dt>Data do pagamento</dt><dd>{{ titulo.pagamento.data_pagamento|date:"d/m/Y" }}<small>{{ titulo.pagamento.get_forma_display }} · {{ titulo.pagamento.get_status_display }}</small></dd></div>
+            {% if titulo.pagamento.comprovante %}<div><dt>Comprovante</dt><dd><a class="fin-btn fin-btn--sm" data-documento="{{ titulo.pagamento.comprovante.name }}" href="{% url 'financeiro:baixar_comprovante_pagamento' titulo.pagamento.pk %}" target="_blank" rel="noopener">Visualizar</a></dd></div>{% endif %}
+          {% endif %}
+        </dl>
+        {% if malotes %}
+        <h3 class="fin-docs-grupo">Malotes</h3>
+        <ul class="fin-docs">{% for item in malotes %}<li><div class="fin-docs__nome"><strong>{{ item.relatorio.numero }}</strong><small>Emitido em {{ item.relatorio.emitido_em|date:"d/m/Y H:i" }}{% if item.invalidado_em %} · invalidado em {{ item.invalidado_em|date:"d/m/Y" }}: {{ item.motivo_invalidacao }}{% endif %}</small></div>{% if item.invalidado_em %}<span class="fin-badge fin-badge--danger">Sem validade</span>{% else %}<span class="fin-badge fin-badge--success">Vigente</span>{% endif %}</li>{% endfor %}</ul>
+        {% endif %}
+      </div>
+    </section>
+    <section class="fin-section" id="documentos" aria-labelledby="t-documentos">
+      <div class="fin-section__head"><h2 id="t-documentos">Documentos anexados</h2></div>
+      <div class="fin-section__body">{% include 'financeiro/_conta_documentos.html' %}</div>
+    </section>
+    {% if relacionadas|length > 1 %}
+    <section class="fin-section" id="parcelas" aria-labelledby="t-parcelas">
+      <div class="fin-section__head"><h2 id="t-parcelas">Parcelas relacionadas</h2></div>
+      {% include 'financeiro/_conta_parcelas.html' %}
+    </section>
+    {% endif %}
+    <section class="fin-section" id="historico" aria-labelledby="t-historico">
+      <div class="fin-section__head"><h2 id="t-historico">Histórico</h2></div>
+      <div class="fin-section__body">{% include 'financeiro/_conta_historico.html' %}</div>
+    </section>
+  </div>
   <aside>
-    <section class="fin-section"><div class="fin-section__head"><h2>Resumo financeiro</h2></div><div class="fin-section__body"><div class="fin-summary-list"><div class="fin-summary-row"><span>Valor original</span><strong>{{ titulo.valor_original|moeda_br }}</strong></div><div class="fin-summary-row"><span>Desconto</span><strong>{{ titulo.desconto|moeda_br }}</strong></div><div class="fin-summary-row"><span>Acréscimos</span><strong>{{ titulo.acrescimos|moeda_br }}</strong></div><div class="fin-summary-row"><span>Pago</span><strong>{{ titulo.total_pago|moeda_br }}</strong></div></div><div class="fin-summary-total"><span>Saldo aberto</span><strong>{{ titulo.saldo_aberto|moeda_br }}</strong></div></div></section>
+    <section class="fin-section" aria-labelledby="t-valores">
+      <div class="fin-section__head"><h2 id="t-valores">Valores</h2></div>
+      <div class="fin-section__body"><dl class="fin-contas">
+        {% if titulo.valor_contratado != None %}<div><dt>Contratado em Compras</dt><dd>{{ titulo.valor_contratado|moeda_br }}</dd></div>{% endif %}
+        <div><dt>Valor da parcela</dt><dd>{{ titulo.valor_original|moeda_br }}</dd></div>
+        <div><dt>Desconto financeiro</dt><dd>− {{ titulo.desconto|moeda_br }}</dd></div>
+        <div><dt>Juros, multa e acréscimos</dt><dd>+ {{ titulo.acrescimos|moeda_br }}</dd></div>
+        <div class="is-total"><dt>Valor a pagar</dt><dd>{{ titulo.valor_liquido|moeda_br }}</dd></div>
+        {% if titulo.total_pago %}<div><dt>Pago</dt><dd>{{ titulo.total_pago|moeda_br }}</dd></div><div><dt>Saldo aberto</dt><dd>{{ titulo.saldo_aberto|moeda_br }}</dd></div>{% endif %}
+      </dl></div>
+    </section>
     {% include 'financeiro/_titulo_decisao.html' %}
     {% include 'financeiro/_titulo_controle_global.html' %}
-    {% if titulo.pagamento %}<section class="fin-section"><div class="fin-section__head"><h2>Pagamento</h2></div><div class="fin-section__body"><div class="fin-summary-row"><span>Data</span><strong>{{ titulo.pagamento.data_pagamento|date:"d/m/Y" }}</strong></div><div class="fin-summary-row"><span>Forma</span><strong>{{ titulo.pagamento.get_forma_display }}</strong></div><div class="fin-summary-row"><span>Status</span><strong>{{ titulo.pagamento.get_status_display }}</strong></div>{% if titulo.pagamento.comprovante %}<a class="fin-btn fin-btn--block" style="margin-top:12px" href="{% url 'financeiro:baixar_comprovante_pagamento' titulo.pagamento.pk %}" target="_blank">Abrir comprovante</a>{% endif %}</div></section>{% endif %}
   </aside>
 </div>
+
+{% if pode_editar and pode_reabrir_conferencia %}
+<dialog class="fin-dialogo" id="reabrir" aria-labelledby="t-reabrir"><form method="post" action="{% url 'financeiro:conferencia_reabrir' titulo.pk %}">{% csrf_token %}
+  <div class="fin-dialogo__head"><h2 id="t-reabrir">Voltar para conferência</h2></div>
+  <div class="fin-dialogo__body"><p>A conta sai da etapa atual, deixa de valer em malotes emitidos e precisará de novo envio e nova aprovação.</p><div class="fin-field"><label for="motivo-reabrir">Motivo</label><textarea class="fin-control" id="motivo-reabrir" name="motivo" maxlength="400" required></textarea></div></div>
+  <div class="fin-dialogo__acoes"><button class="fin-btn" type="button" data-fechar-dialogo>Cancelar</button><button class="fin-btn fin-btn--primary">Voltar para conferência</button></div>
+</form></dialog>
+{% endif %}
+{% if pode_editar and titulo.pendencias_origem and not titulo.em_conferencia %}
+<dialog class="fin-dialogo" id="tratar" aria-labelledby="t-tratar"><form method="post" action="{% url 'financeiro:conta_tratar_pendencia' titulo.pk %}">{% csrf_token %}
+  <div class="fin-dialogo__head"><h2 id="t-tratar">Registrar tratamento</h2></div>
+  <div class="fin-dialogo__body"><p>Descreva o que foi feito sobre a alteração em Compras, como crédito com o fornecedor ou complemento de pagamento. A conta não é alterada.</p><div class="fin-field"><label for="observacao-tratar">Tratamento</label><textarea class="fin-control" id="observacao-tratar" name="observacao" maxlength="400" required></textarea></div></div>
+  <div class="fin-dialogo__acoes"><button class="fin-btn" type="button" data-fechar-dialogo>Cancelar</button><button class="fin-btn fin-btn--primary">Registrar</button></div>
+</form></dialog>
+{% endif %}
 {% endblock %}

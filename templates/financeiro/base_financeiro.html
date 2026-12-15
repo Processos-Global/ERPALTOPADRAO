@@ -1,40 +1,65 @@
 {% extends "layouts/base.html" %}
-{% load financeiro_extras %}
+{% load financeiro_extras static %}
 {% block title %}{% block financeiro_title %}Financeiro{% endblock %} | SAARI ERP{% endblock %}
 {% block page_name %}Financeiro{% endblock %}
-{% block extra_css %}{% include "financeiro/_styles.html" %}{% block financeiro_extra_css %}{% endblock %}{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/financeiro.css' %}?v=20261215">{% endblock %}
 {% block content %}
 {% navegacao_financeiro as fin_menu %}
+{% contadores_financeiro as fin_contadores %}
 <div class="fin-page">
-  {% with rota=request.resolver_match.url_name %}
-    <div class="fin-module-toolbar">
-      <nav class="fin-subnav" id="fin-subnav" aria-label="Navegação do Financeiro">
-        {% for entrada in fin_menu.entries %}
-          <a href="{{ entrada.url }}" {% if entrada.route == fin_menu.branch.route %}class="is-active" aria-current="{% if entrada.current %}page{% else %}location{% endif %}"{% endif %}>{{ entrada.label }}</a>
-        {% endfor %}
-      </nav>
-      {% if fin_menu.pode_lancar and rota != 'titulo_novo' %}
-        <a class="fin-btn fin-btn--primary" href="{% url 'financeiro:titulo_novo' %}">Nova solicitação</a>
+  {% with rota=request.resolver_match.url_name atual=fin_menu.branch.route %}
+  <div class="fin-nav">
+    <nav class="fin-subnav" id="fin-subnav" aria-label="Navegação do Financeiro">
+      {% for entrada in fin_menu.principais %}
+        <a href="{{ entrada.url }}" {% if entrada.route == atual %}class="is-active" aria-current="{% if entrada.current %}page{% else %}location{% endif %}"{% endif %}>{{ entrada.label }}
+          {% if entrada.route == 'financeiro:conferencia' and fin_contadores.conferencia %}<span class="fin-contador" title="Contas em conferência">{{ fin_contadores.conferencia }}</span>
+          {% elif entrada.route == 'financeiro:aprovacoes' and fin_contadores.aprovacoes %}<span class="fin-contador" title="Contas aguardando aprovação">{{ fin_contadores.aprovacoes }}</span>{% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+    <div class="fin-nav__acoes">
+      {% if fin_menu.apoio %}
+        <details class="fin-menu">
+          <summary class="fin-btn fin-btn--sm" aria-label="Mais consultas e cadastros">Mais <span aria-hidden="true">▾</span></summary>
+          <nav class="fin-menu__painel" aria-label="Consultas e cadastros do Financeiro">
+            {% for entrada in fin_menu.apoio %}<a href="{{ entrada.url }}" {% if entrada.route == atual %}aria-current="{% if entrada.current %}page{% else %}location{% endif %}"{% endif %}>{{ entrada.label }}</a>{% endfor %}
+          </nav>
+        </details>
       {% endif %}
+      {% if fin_menu.pode_lancar and rota != 'titulo_novo' %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:titulo_novo' %}">Nova solicitação avulsa</a>{% endif %}
     </div>
-    {% if fin_menu.branch.route == 'financeiro:previsoes' %}
-      <div class="fin-module-toolbar">
-        <nav class="fin-tabs" aria-label="Planejamento financeiro">
-          <a class="fin-btn" href="{% url 'financeiro:previsoes' %}" {% if rota == 'previsoes' %}aria-current="page"{% endif %}>Previsões</a>
-          <a class="fin-btn" href="{% url 'financeiro:compromissos' %}" {% if rota == 'compromissos' %}aria-current="page"{% endif %}>Compromissos</a>
-          {% if fin_menu.pode_administrar %}<a class="fin-btn" href="{% url 'financeiro:despesas_recorrentes' %}">Despesas recorrentes</a>{% endif %}
-        </nav>
-      </div>
-    {% elif fin_menu.branch.route == 'financeiro:plano_financeiro' %}
-      <div class="fin-module-toolbar">
-        <nav class="fin-tabs" aria-label="Configurações financeiras">
-          <a class="fin-btn" href="{% url 'financeiro:plano_financeiro' %}" {% if rota == 'plano_financeiro' %}aria-current="page"{% endif %}>Apropriações</a>
-          <a class="fin-btn" href="{% url 'financeiro:despesas_recorrentes' %}" {% if rota == 'despesas_recorrentes' %}aria-current="page"{% endif %}>Despesas recorrentes</a>
-        </nav>
-      </div>
-    {% endif %}
+  </div>
   {% endwith %}
-  {% block financeiro_content %}{% endblock %}
 
+  {% block fin_cabecalho %}
+  <header class="fin-head">
+    <div class="fin-head__identidade">
+      <span class="fin-head__icone" aria-hidden="true"><svg class="icon"><use href="#icon-{% block fin_icone %}wallet{% endblock %}"></use></svg></span>
+      <div class="fin-head__copy">
+        <h1 class="fin-title">{% block fin_titulo %}Financeiro{% endblock %}</h1>
+        <p class="fin-sub">{% block fin_descricao %}{% endblock %}</p>
+      </div>
+    </div>
+    <div class="fin-actions">{% block fin_acoes %}{% endblock %}</div>
+  </header>
+  {% endblock %}
+
+  {% block financeiro_content %}{% endblock %}
 </div>
+
+<dialog class="fin-dialogo fin-dialogo--documento" id="fin-visor" aria-labelledby="fin-visor-titulo">
+  <div class="fin-dialogo__head">
+    <h2 id="fin-visor-titulo">Documento</h2>
+    <div class="fin-actions">
+      <a class="fin-btn fin-btn--sm" data-visor-link href="#" target="_blank" rel="noopener">Abrir em nova aba</a>
+      <button class="fin-btn fin-btn--sm" type="button" data-fechar-dialogo>Fechar</button>
+    </div>
+  </div>
+  <div class="fin-dialogo__visor" data-visor-conteudo></div>
+</dialog>
+{% endblock %}
+{% block extra_js %}
+<script defer src="{% static 'js/financeiro-catalogo.js' %}?v=20261215"></script>
+<script defer src="{% static 'js/financeiro.js' %}?v=20261215"></script>
+{% block financeiro_js %}{% endblock %}
 {% endblock %}

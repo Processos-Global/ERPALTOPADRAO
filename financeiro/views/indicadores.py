@@ -10,7 +10,7 @@ from cadastros.models import Fornecedor
 from compras.models import PedidoCompra
 from financeiro.models import Pagamento, PlanoFinanceiro, TituloPagar
 from financeiro.services.agenda import _data, _inteiro_positivo, saldo_titulo_sql
-from financeiro.services.fluxo_caixa import STATUS_ABERTOS, previsoes_independentes, serie_desembolsos
+from financeiro.services.fluxo_caixa import filtro_titulos_abertos, previsoes_independentes, serie_desembolsos
 from financeiro.services.indicadores_gerenciais import _filtros
 from financeiro.services.permissoes import financeiro_acao_required
 from obras.models import Obra
@@ -70,7 +70,7 @@ def contexto_indicadores(parametros, hoje):
         Pagamento.objects.filter(status=Pagamento.Status.EFETIVADO, data_pagamento__range=(inicio, fim)),
         prefixo="titulo__", **escopo,
     )
-    abertos = _filtros(TituloPagar.objects.filter(status__in=STATUS_ABERTOS), **escopo)
+    abertos = _filtros(TituloPagar.objects.filter(filtro_titulos_abertos()), **escopo)
     if origem:
         pagos = pagos.filter(titulo__origem=origem)
         abertos = abertos.filter(origem=origem)

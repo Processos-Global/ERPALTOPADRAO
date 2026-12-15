@@ -12,6 +12,11 @@ def quantizar_moeda(valor):
     return _decimal(valor).quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
 
+def formatar_moeda(valor):
+    """1234.5 → R$ 1.234,50, para mensagens e registros lidos por pessoas."""
+    return f"R$ {quantizar_moeda(valor):,.2f}".translate(str.maketrans(",.", ".,"))
+
+
 def calcular_total_proposta(*, subtotal, desconto=ZERO, frete=ZERO):
     """Calcula o total comercial: subtotal - desconto geral + frete."""
     total = _decimal(subtotal) - _decimal(desconto) + _decimal(frete)

@@ -5,8 +5,10 @@ from django.utils import timezone
 from cadastros.models import Fornecedor
 from financeiro.models import PlanoFinanceiro, TituloPagar
 from financeiro.services.agenda import (
-    PERIODOS, _inteiro_positivo, indicadores_agenda, recorte_contas_a_pagar,
+    PERIODOS, STATUS_VISIVEIS, _inteiro_positivo, indicadores_agenda, recorte_contas_a_pagar,
 )
+from financeiro.services.fila_conferencia import resumo_titulos
+from financeiro.services.painel import AGRUPAMENTOS, agrupar_titulos
 from financeiro.services.permissoes import financeiro_acao_required, possui_acao_financeiro
 from obras.models import Obra
 
@@ -20,9 +22,12 @@ def contexto_contas_a_pagar(request, hoje, *, agenda=False):
     base, titulos, periodo, inicio, fim, invalido, filtros = recorte_contas_a_pagar(request.GET, hoje)
     indicadores = indicadores_agenda(base, titulos, hoje, inicio, fim) if not invalido else None
     page_obj = Paginator(
-        titulos.select_related("obra", "fornecedor", "plano_financeiro", "pagamento")
+        titulos.select_related("obra", "fornecedor", "plano_financeiro", "pagamento", "pedido")
         .order_by("vencimento", "numero"), 40
     ).get_page(request.GET.get("page"))
+    visao = request.GET.get("visao", "")
+    if visao not in dict(AGRUPAMENTOS):
+        visao = ""
     filtros_paginacao = request.GET.copy()
     filtros_paginacao.pop("page", None)
     return {
@@ -35,7 +40,10 @@ def contexto_contas_a_pagar(request, hoje, *, agenda=False):
         "periodo_invalido": invalido,
         "mes_entrada": inicio.strftime("%Y-%m") if periodo == "mes" and inicio else "",
         "filtros": filtros,
-        "status_choices": TituloPagar.Status.choices,
+        "status_choices": STATUS_VISIVEIS,
+        "resumo": resumo_titulos(titulos),
+        "visoes": AGRUPAMENTOS, "visao": visao,
+        "grupos": agrupar_titulos(titulos, visao) if visao else [],
         "origem_choices": TituloPagar.Origem.choices,
         "conferencia_choices": TituloPagar.Conferencia.choices,
         "obras": Obra.objects.order_by("id"),

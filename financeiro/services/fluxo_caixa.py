@@ -17,11 +17,19 @@ STATUS_ABERTOS = {
 }
 
 
+def filtro_titulos_abertos(prefixo=""):
+    """Obrigações vivas. A conta de Compras reprovada continua devida enquanto é corrigida."""
+    return Q(**{f"{prefixo}status__in": STATUS_ABERTOS}) | Q(**{
+        f"{prefixo}status": TituloPagar.Status.REJEITADO,
+        f"{prefixo}origem__in": TituloPagar.ORIGENS_COM_CONFERENCIA,
+    })
+
+
 def previsoes_independentes():
     """Mantém só previsões ativas cuja obrigação ainda não está em um título."""
     titulos_cobertos = TituloPagar.objects.filter(
+        filtro_titulos_abertos() | Q(status=TituloPagar.Status.PAGO),
         previsao_origem_id=OuterRef("pk"),
-        status__in=STATUS_ABERTOS | {TituloPagar.Status.PAGO},
     )
     return PrevisaoFinanceira.objects.filter(ativa=True).exclude(
         origem=PrevisaoFinanceira.Origem.COMPRA,
@@ -53,7 +61,7 @@ def serie_desembolsos(*, inicio=None, dias=90, obra_id=None, obra_ids=None,
     from financeiro.services.compromissos import compromissos_datados
     from financeiro.services.indicadores_gerenciais import _filtros
 
-    titulos = titulos_com_data_desembolso(TituloPagar.objects.filter(status__in=STATUS_ABERTOS))
+    titulos = titulos_com_data_desembolso(TituloPagar.objects.filter(filtro_titulos_abertos()))
     titulos = titulos.filter(data_desembolso__range=(inicio, fim))
     previsoes = previsoes_independentes().filter(data_prevista__range=(inicio, fim))
     obras_filtro = list(obra_ids or [])
@@ -121,7 +129,7 @@ def resumo_por_obra(*, inicio=None, fim=None):
     abertos_por_obra = defaultdict(lambda: Decimal("0"))
     titulos_abertos = (
         TituloPagar.objects.filter(
-            status__in=STATUS_ABERTOS,
+            filtro_titulos_abertos(),
             obra_id__isnull=False,
         )
         .select_related("pagamento")

@@ -8,7 +8,7 @@ from django.views.decorators.http import require_POST
 
 from financeiro.models import EnvioControleGlobal
 from financeiro.services.controle_global import (
-    ErroControleGlobal, aplicar_estado, assinatura_valida, consultar_estado, enviar_titulo,
+    ErroControleGlobal, aplicar_estado, assinatura_valida, consultar_estado, tratar_envio_pendente,
 )
 from financeiro.services.permissoes import financeiro_acao_required
 
@@ -47,7 +47,7 @@ def titulo_reenviar_controle_global(request, pk):
         except ErroControleGlobal as erro:
             messages.error(request, f"Não foi possível consultar o Controle Global: {erro}")
     else:
-        envio = enviar_titulo(pk)
+        envio = tratar_envio_pendente(envio)
         if envio and envio.situacao == EnvioControleGlobal.Situacao.ENVIADO:
             messages.success(request, "Conta enviada ao Controle Global.")
         else:

@@ -16,6 +16,8 @@ from financeiro.models import (
     AnexoTituloPagar, AprovacaoTituloFinanceiro, LiberacaoFinanceiraPedido,
     ItemRelatorioPagamento, Pagamento, PlanoFinanceiro, ProgramacaoPagamento, RelatorioPagamento, TituloPagar,
 )
+from financeiro.services.aprovacoes import enviar_para_aprovacao
+from financeiro.services.conferencia import finalizar_conferencia, salvar_conferencia
 from financeiro.services.compromissos import pedidos_comprometidos, totais_pedidos
 from financeiro.services.fluxo_caixa import serie_desembolsos
 from financeiro.services.pagamentos import estornar_pagamento
@@ -41,7 +43,7 @@ class SegurancaReconciliacaoFinanceiraTests(TestCase):
             descricao="Obrigação sintética aguardando aprovação",
             obra=cls.obra, fornecedor=cls.fornecedor, vencimento=cls.vencimento,
             valor_original=Decimal("100.00"), desconto=Decimal("5.00"),
-            juros=Decimal("2.00"), multa=Decimal("3.00"),
+            juros=Decimal("2.00"), multa=Decimal("3.00"), meio_pagamento="BOLETO",
         )
 
     @classmethod
@@ -148,6 +150,11 @@ class SegurancaReconciliacaoFinanceiraTests(TestCase):
         self.client.force_login(self.editor)
         configurar = reverse("financeiro:titulo_configurar", args=[titulo.pk])
         self.assertEqual(self.client.post(configurar, {"vencimento": self.vencimento.isoformat()}).status_code, 302)
+        titulo.refresh_from_db()
+        self.assertEqual(titulo.status, TituloPagar.Status.PREVISTA)
+        salvar_conferencia(titulo, usuario=self.editor, dados={"meio_pagamento": "BOLETO"})
+        finalizar_conferencia(titulo, usuario=self.editor, justificativa="Sinal contratual sem documento fiscal.")
+        enviar_para_aprovacao(titulo, usuario=self.editor)
         self.aprovar_titulo(titulo)
         pagamento = self.efetivar_titulo(titulo)
         totais = totais_pedidos(compromissos)
@@ -302,7 +309,7 @@ class SegurancaReconciliacaoFinanceiraTests(TestCase):
         self.assertEqual(relatorio.itens.get().aprovacao, atual)
         self.assertEqual(relatorio.valor_total, Decimal("99.00"))
 
-    def test_malote_rejeita_segunda_emissao_do_titulo_sem_documento_apos_reaprovacao(self):
+    def test_alteracao_invalida_item_do_malote_e_reaprovacao_permite_uma_unica_nova_emissao(self):
         self.assertFalse(self.titulo.documento_numero)
         primeira_aprovacao = self.aprovar_titulo(self.titulo)
         self.emitir_malote(primeira_aprovacao)
@@ -310,9 +317,14 @@ class SegurancaReconciliacaoFinanceiraTests(TestCase):
         atualizar_titulo(self.titulo, usuario=self.editor, dados={"desconto": Decimal("6.00")})
         nova_aprovacao = self.aprovar_titulo(self.titulo)
         self.emitir_malote(nova_aprovacao)
-        self.assertEqual(RelatorioPagamento.objects.count(), 1)
-        self.assertEqual(primeiro_malote.itens.get().aprovacao, primeira_aprovacao)
-        self.assertEqual(primeiro_malote.itens.get().valor, Decimal("100.00"))
+        self.emitir_malote(nova_aprovacao)
+        self.assertEqual(RelatorioPagamento.objects.count(), 2)
+        item_anterior = primeiro_malote.itens.get()
+        self.assertEqual(item_anterior.aprovacao, primeira_aprovacao)
+        self.assertEqual(item_anterior.valor, Decimal("100.00"))
+        self.assertIsNotNone(item_anterior.invalidado_em)
+        vigente = ItemRelatorioPagamento.objects.get(titulo=self.titulo, invalidado_em__isnull=True)
+        self.assertEqual((vigente.aprovacao, vigente.valor), (nova_aprovacao, Decimal("99.00")))
 
     def test_reemissao_filtrada_por_obra_reconcilia_somente_itens_exportados(self):
         outra_obra = Obra.objects.create(nome="Outra obra sintética", codigo="OB-QA-FIN-2")
@@ -320,7 +332,7 @@ class SegurancaReconciliacaoFinanceiraTests(TestCase):
             numero="QA-FIN-OUTRA-OBRA", origem=TituloPagar.Origem.MANUAL,
             status=TituloPagar.Status.AGUARDANDO_APROVACAO, ciclo_aprovacao=1,
             descricao="Obrigação sintética de outra obra", obra=outra_obra,
-            fornecedor=self.fornecedor, vencimento=self.vencimento, valor_original=Decimal("12.34"),
+            fornecedor=self.fornecedor, vencimento=self.vencimento, valor_original=Decimal("12.34"), meio_pagamento="BOLETO",
         )
         aprovacoes = [self.aprovar_titulo(self.titulo), self.aprovar_titulo(outro_titulo)]
         malote = RelatorioPagamento.objects.create(
@@ -372,7 +384,7 @@ class SegurancaReconciliacaoFinanceiraTests(TestCase):
             descricao="Título histórico sintético", beneficiario_nome="Beneficiário histórico",
             vencimento=self.vencimento, valor_original=Decimal("120.03"),
             desconto=Decimal("15.01"), juros=Decimal("1.05"), multa=Decimal("0.10"),
-            outros_acrescimos=Decimal("0.20"),
+            outros_acrescimos=Decimal("0.20"), meio_pagamento="BOLETO",
         )
         self.assertIsNone(legado.obra_id)
         self.assertIsNone(legado.fornecedor_id)

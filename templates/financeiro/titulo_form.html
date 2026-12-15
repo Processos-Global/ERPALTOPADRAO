@@ -2,26 +2,11 @@
 {% load static %}
 {% block financeiro_title %}{% if titulo %}Editar conta{% else %}Solicitação avulsa{% endif %}{% endblock %}
 
-{% block financeiro_extra_css %}
-<style>
-  .fin-avulsa [hidden]{display:none!important}
-  .fin-avulsa .fin-form-grid + .fin-form-grid{margin-top:14px}
-  .fin-avulsa .fin-field label{color:var(--fin-text)}
-  .fin-avulsa .errorlist{margin:5px 0 0;padding-inline-start:18px;color:var(--fin-danger-text,var(--fin-danger))}
-  .fin-avulsa .fin-avulsa-opcoes{margin:0 0 14px}
-  .fin-avulsa-opcoes .fin-help:empty{display:none}
-  .fin-avulsa-arquivos{display:grid;gap:8px;margin-top:8px}
-  .fin-avulsa-arquivos>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-</style>
-{% endblock %}
-
+{% block fin_icone %}file{% endblock %}
+{% block fin_titulo %}{% if titulo %}Editar {{ titulo.numero }}{% else %}Solicitação avulsa{% endif %}{% endblock %}
+{% block fin_descricao %}{% if titulo %}Alterar uma conta aprovada exige nova aprovação.{% else %}Pagamento que não veio de um pedido de compra. Ao criar, a conta segue para aprovação.{% endif %}{% endblock %}
+{% block fin_acoes %}<a class="fin-btn" href="{% if titulo %}{% url 'financeiro:titulo_detalhe' titulo.pk %}{% else %}{% url 'financeiro:titulos' %}{% endif %}">Voltar</a>{% endblock %}
 {% block financeiro_content %}
-<header class="fin-head">
-  <div class="fin-head__copy">
-    <h1 class="fin-title">{% if titulo %}Editar {{ titulo.numero }}{% else %}Solicitação avulsa{% endif %}</h1>
-  </div>
-  <div class="fin-actions"><a class="fin-btn" href="{% if titulo %}{% url 'financeiro:titulo_detalhe' titulo.pk %}{% else %}{% url 'financeiro:titulos' %}{% endif %}">Voltar</a></div>
-</header>
 
 <form method="post" enctype="multipart/form-data" class="fin-form fin-avulsa" id="titulo-form"
       data-fin-catalogo-url="{% url 'financeiro:titulo_catalogo' %}" data-no-loading>
@@ -120,13 +105,13 @@
           {% if titulo.arquivo_documento %}
             <div>
               <a class="fin-btn fin-btn--sm" href="{% url 'financeiro:baixar_documento_titulo' titulo.pk %}" target="_blank" rel="noopener">Documento anterior</a>
-              <button class="fin-btn fin-btn--sm" type="submit" form="excluir-documento-anterior" onclick="return confirm('Excluir este documento?')">Excluir</button>
+              <button class="fin-btn fin-btn--sm" type="submit" form="excluir-documento-anterior" data-confirmar="Excluir este documento?">Excluir</button>
             </div>
           {% endif %}
           {% for anexo in titulo.anexos.all %}
             <div>
               <a class="fin-btn fin-btn--sm" href="{% url 'financeiro:baixar_anexo_titulo' titulo.pk anexo.pk %}" target="_blank" rel="noopener">{{ anexo.nome_original|default:"Anexo" }}</a>
-              <button class="fin-btn fin-btn--sm" type="submit" form="excluir-anexo-{{ anexo.pk }}" onclick="return confirm('Excluir o arquivo {{ anexo.nome_original|escapejs }}?')">Excluir</button>
+              <button class="fin-btn fin-btn--sm" type="submit" form="excluir-anexo-{{ anexo.pk }}" data-confirmar="Excluir o arquivo {{ anexo.nome_original }}?">Excluir</button>
             </div>
           {% endfor %}
         </div>
@@ -176,6 +161,5 @@
     <form id="excluir-anexo-{{ anexo.pk }}" method="post" action="{% url 'financeiro:titulo_excluir_anexo' titulo.pk anexo.pk %}" hidden>{% csrf_token %}</form>
   {% endfor %}
 {% endif %}
-<script src="{% static 'js/financeiro-catalogo.js' %}" defer></script>
-<script src="{% static 'js/financeiro-solicitacao.js' %}" defer></script>
 {% endblock %}
+{% block financeiro_js %}<script src="{% static 'js/financeiro-solicitacao.js' %}" defer></script>{% endblock %}

@@ -10,7 +10,7 @@ from django.utils import timezone
 from financeiro.models import LiberacaoFinanceiraPedido, Pagamento, PrevisaoFinanceira, TituloPagar
 from financeiro.services.agenda import _inteiro_positivo, periodo_vencimento, saldo_titulo_sql
 from financeiro.services.compromissos import compromissos_datados, contratos_assinados_separados, pedidos_comprometidos
-from financeiro.services.fluxo_caixa import STATUS_ABERTOS, previsoes_independentes, titulos_com_data_desembolso
+from financeiro.services.fluxo_caixa import filtro_titulos_abertos, previsoes_independentes, titulos_com_data_desembolso
 
 
 CENTAVO = Decimal("0.01")
@@ -57,7 +57,7 @@ def _fontes(filtros):
 
     if not origem or origem in TituloPagar.Origem.values:
         titulos = TituloPagar.objects.filter(**campos)
-        abertos = titulos_com_data_desembolso(titulos.filter(status__in=STATUS_ABERTOS)).annotate(
+        abertos = titulos_com_data_desembolso(titulos.filter(filtro_titulos_abertos())).annotate(
             mov_data=F("data_desembolso"), mov_valor=saldo_titulo_sql(),
         ).filter(mov_valor__gt=0)
         yield "SALDO", abertos, "", "", F("descricao"), F("origem")

@@ -1,4 +1,8 @@
-"""Solicitação financeira da entrega física no fluxo normal de Compras."""
+"""Solicitações por recebimento dos pedidos anteriores à geração direta de contas.
+
+Compras não chama mais este módulo. Ele atende somente a ação explícita sobre
+pendências históricas e nunca envia contas para aprovação.
+"""
 
 import re
 from datetime import timedelta
@@ -12,7 +16,6 @@ from django.utils import timezone
 from compras.models import PedidoCompra, RecebimentoPedido, RecebimentoPedidoItem
 from compras.services.valores import CENTAVO, ZERO, quantizar_moeda
 from financeiro.models import LiberacaoFinanceiraPedido, Pagamento, TituloPagar
-from financeiro.services.aprovacoes import enviar_para_aprovacao
 from financeiro.services.auditoria import registrar_evento
 from financeiro.services.liberacoes import registrar_recebimento_para_liberacao
 from financeiro.services.numeracao import gerar_numero
@@ -223,6 +226,8 @@ def _criar_titulos(liberacao, recebimento, pedido, valor, comercial, detalhes, u
 
 def gerar_solicitacao_pendente(liberacao, recebimento, pedido, usuario):
     """Materializa a obrigação com pedido, recebimento e liberação já bloqueados."""
+    if pedido.contas_geradas_em:
+        raise ValidationError("As contas deste pedido já foram geradas na emissão. O recebimento não cria nova obrigação.")
     fiscal, comercial, detalhes = _conferir_recebimento(recebimento, pedido)
     legados = _titulos_legados(pedido, recebimento)
     if pendencia := _pendencia_de_duplicidade(pedido, recebimento, legados):
@@ -254,9 +259,6 @@ def gerar_solicitacao_pendente(liberacao, recebimento, pedido, usuario):
     else:
         liberacao.status = LiberacaoFinanceiraPedido.Status.COMPENSADA
     liberacao.save()
-    for titulo in criados:
-        if titulo.vencimento and titulo.plano_financeiro_id:
-            enviar_para_aprovacao(titulo, usuario=usuario)
     return liberacao
 
 
@@ -267,6 +269,8 @@ def registrar_solicitacao_recebimento(recebimento, *, usuario=None):
         return existente
     if _fluxo_condicional(pedido):
         return registrar_recebimento_para_liberacao(recebimento, usuario=usuario)
+    if pedido.contas_geradas_em:
+        raise ValidationError("As contas deste pedido já foram geradas na emissão. O recebimento não cria nova obrigação.")
     liberacao = LiberacaoFinanceiraPedido.objects.create(
         pedido=pedido, recebimento=recebimento, tipo=LiberacaoFinanceiraPedido.Tipo.RECEBIMENTO,
         referencia=f"RECEBIMENTO:{recebimento.pk}", criado_por=usuario,

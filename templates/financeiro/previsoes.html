@@ -2,30 +2,16 @@
 {% load financeiro_extras l10n static %}
 
 {% block financeiro_title %}Planejamento financeiro{% endblock %}
-{% block financeiro_extra_css %}
-<style>
-  .fin-planejamento-medida { display:block; inline-size:100%; min-inline-size:5rem; block-size:.5rem; }
-  .fin-planejamento-medida::-webkit-meter-optimum-value { background:var(--saari-primary, #00898a); }
-  .fin-planejamento-medida::-moz-meter-bar { background:var(--saari-primary, #00898a); }
-  .fin-planejamento-datas { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:1rem; align-items:start; }
-  .fin-planejamento-datas .fin-section { min-width:0; }
-</style>
+{% block fin_icone %}chart{% endblock %}
+{% block fin_titulo %}Planejamento{% endblock %}
+{% block fin_descricao %}Previsões, compromissos e contas reunidos por mês, sem somar a mesma obrigação duas vezes.{% endblock %}
+{% block fin_acoes %}
+  {% if pode_editar %}<form method="post" action="{% url 'financeiro:sincronizar_previsoes' %}">{% csrf_token %}<button class="fin-btn" type="submit">Sincronizar origens</button></form>{% endif %}
+  {% if pode_lancar %}<a class="fin-btn fin-btn--primary" href="{% url 'financeiro:previsao_nova' %}">Nova previsão</a>{% endif %}
 {% endblock %}
-
 {% block financeiro_content %}
-<header class="fin-head">
-  <h1 class="fin-title">Planejamento financeiro</h1>
-  <div class="fin-actions">
-    {% if pode_lancar %}<a class="fin-btn fin-btn--primary" href="{% url 'financeiro:previsao_nova' %}">Nova previsão</a>{% endif %}
-    {% if pode_editar %}
-    <form method="post" action="{% url 'financeiro:sincronizar_previsoes' %}">
-      {% csrf_token %}<button class="fin-btn" type="submit">Sincronizar origens</button>
-    </form>
-    {% endif %}
-  </div>
-</header>
 
-<form class="fin-toolbar fin-toolbar--compact" method="get" data-fin-catalogo-url="{% url 'financeiro:titulo_catalogo' %}">
+<form class="fin-toolbar" method="get" data-fin-catalogo-url="{% url 'financeiro:titulo_catalogo' %}">
   <label class="fin-filter-field" for="plan-mes">Mês
     <input id="plan-mes" class="fin-control" type="month" name="mes" value="{{ mes }}">
   </label>
@@ -77,7 +63,7 @@
   <section class="fin-section" aria-labelledby="plan-compromissos">
     <div class="fin-section__head"><h2 id="plan-compromissos">Compromissos do recorte</h2></div>
     <div class="fin-section__body--flush fin-table-wrap">
-      <table class="fin-table">
+      <table class="fin-table fin-table--compacta">
         <tbody>
           <tr><th scope="row">Contratado em pedidos</th><td class="fin-money">{{ totais.PEDIDO|moeda_br }}</td></tr>
           <tr><th scope="row">Saldo de pedidos com desembolso previsto</th><td class="fin-money">{{ totais.COMPROMISSO_FUTURO|moeda_br }}</td></tr>
@@ -91,7 +77,7 @@
   <section class="fin-section" aria-labelledby="plan-obras">
     <div class="fin-section__head"><h2 id="plan-obras">Maiores desembolsos por obra</h2></div>
     <div class="fin-section__body--flush fin-table-wrap">
-      <table class="fin-table"><tbody>
+      <table class="fin-table fin-table--compacta"><tbody>
         {% for linha in por_obra %}<tr><th scope="row">{{ linha.titulo__obra__nome|default:"Sem obra" }}</th><td class="fin-money">{{ linha.total|moeda_br }}</td></tr>{% endfor %}
       </tbody></table>
     </div>
@@ -104,15 +90,15 @@
   <div class="fin-section__head"><div><h2 id="plan-evolucao">Evolução mensal</h2><p>Janela de dois meses anteriores a três posteriores ao mês selecionado.</p></div></div>
   <div class="fin-section__body--flush fin-table-wrap">
     <table class="fin-table">
-      <thead><tr><th scope="col">Mês</th><th scope="col">Previsão independente</th><th scope="col">Saldo de pedidos com desembolso previsto</th><th scope="col">Pago</th><th scope="col">Saldo em aberto</th></tr></thead>
+      <thead><tr><th scope="col">Mês</th><th scope="col" class="fin-money">Previsão independente</th><th scope="col" class="fin-money">Saldo de pedidos com desembolso previsto</th><th scope="col" class="fin-money">Pago</th><th scope="col" class="fin-money">Saldo em aberto</th></tr></thead>
       <tbody>
         {% for periodo, valores in por_mes.items %}
         <tr>
           <th scope="row">{{ periodo|date:"m/Y" }}</th>
-          <td class="fin-money"><meter class="fin-planejamento-medida" aria-hidden="true" max="{{ limite_grafico|unlocalize }}" value="{{ valores.PREVISAO|unlocalize }}"></meter>{{ valores.PREVISAO|moeda_br }}</td>
-          <td class="fin-money"><meter class="fin-planejamento-medida" aria-hidden="true" max="{{ limite_grafico|unlocalize }}" value="{{ valores.COMPROMISSO_FUTURO|unlocalize }}"></meter>{{ valores.COMPROMISSO_FUTURO|moeda_br }}</td>
-          <td class="fin-money"><meter class="fin-planejamento-medida" aria-hidden="true" max="{{ limite_grafico|unlocalize }}" value="{{ valores.PAGO|unlocalize }}"></meter>{{ valores.PAGO|moeda_br }}</td>
-          <td class="fin-money"><meter class="fin-planejamento-medida" aria-hidden="true" max="{{ limite_grafico|unlocalize }}" value="{{ valores.SALDO|unlocalize }}"></meter>{{ valores.SALDO|moeda_br }}</td>
+          <td class="fin-money"><meter aria-hidden="true" max="{{ limite_grafico|unlocalize }}" value="{{ valores.PREVISAO|unlocalize }}"></meter>{{ valores.PREVISAO|moeda_br }}</td>
+          <td class="fin-money"><meter aria-hidden="true" max="{{ limite_grafico|unlocalize }}" value="{{ valores.COMPROMISSO_FUTURO|unlocalize }}"></meter>{{ valores.COMPROMISSO_FUTURO|moeda_br }}</td>
+          <td class="fin-money"><meter aria-hidden="true" max="{{ limite_grafico|unlocalize }}" value="{{ valores.PAGO|unlocalize }}"></meter>{{ valores.PAGO|moeda_br }}</td>
+          <td class="fin-money"><meter aria-hidden="true" max="{{ limite_grafico|unlocalize }}" value="{{ valores.SALDO|unlocalize }}"></meter>{{ valores.SALDO|moeda_br }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -125,7 +111,7 @@
   <div class="fin-section__head"><h2 id="plan-linhas">{% if sem_data %}Registros sem data{% else %}Registros do mês{% endif %}</h2></div>
   <div class="fin-section__body--flush fin-table-wrap">
     <table class="fin-table">
-      <thead><tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col">Categoria</th><th scope="col">Origem</th><th scope="col">Beneficiário</th><th scope="col">Obra</th><th scope="col">Apropriação</th><th scope="col">Valor</th></tr></thead>
+      <thead><tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col">Categoria</th><th scope="col">Origem</th><th scope="col">Beneficiário</th><th scope="col">Obra</th><th scope="col">Apropriação</th><th scope="col" class="fin-money">Valor</th></tr></thead>
       <tbody>
         {% for linha in page_obj %}
         <tr>
@@ -147,7 +133,7 @@
 </section>
 
 <details class="fin-section fin-section__body">
-  <summary>Datas e valores de cada categoria</summary>
+  <summary>Como cada data e valor é considerado</summary>
   <ul>
     <li>Previsões usam a data prevista. Ao vincular uma previsão a uma conta vigente, o saldo passa a acompanhar o título.</li>
     <li>Pedidos mostram o compromisso vigente no mês de emissão. Contratos assinados são apresentados separadamente e usam a data da assinatura.</li>
@@ -156,5 +142,4 @@
     <li>Contas em aberto usam a programação ativa do ciclo aprovado ou o vencimento.</li>
   </ul>
 </details>
-<script defer src="{% static 'js/financeiro-catalogo.js' %}"></script>
 {% endblock %}

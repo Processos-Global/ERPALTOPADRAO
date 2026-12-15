@@ -1,30 +1,34 @@
-﻿{% extends "financeiro/base_financeiro.html" %}
+{% extends "financeiro/base_financeiro.html" %}
 {% load financeiro_extras %}
 {% block financeiro_title %}Pagamento {{ titulo.numero }}{% endblock %}
+{% block fin_icone %}wallet{% endblock %}
+{% block fin_titulo %}Pagamento da conta {{ titulo.numero }}{% endblock %}
+{% block fin_descricao %}Programe a data ou confirme o pagamento já executado no banco.{% endblock %}
+{% block fin_acoes %}<a class="fin-btn" href="{% url 'financeiro:titulo_detalhe' titulo.pk %}">Voltar</a>{% endblock %}
 {% block financeiro_content %}
-<header class="fin-head"><h1 class="fin-title">Pagamento {{ titulo.numero }}</h1><a class="fin-btn" href="{% url 'financeiro:titulo_detalhe' titulo.pk %}">Voltar</a></header>
 <div class="fin-context">
-  <div class="fin-context__item"><span class="fin-context__label">Beneficiário</span><span class="fin-context__value">{{ titulo.beneficiario_exibicao }}</span></div>
-  <div class="fin-context__item"><span class="fin-context__label">Vencimento</span><span class="fin-context__value">{{ titulo.vencimento|date:"d/m/Y"|default:"—" }}</span></div>
-  <div class="fin-context__item"><span class="fin-context__label">Valor</span><span class="fin-context__value">{{ titulo.valor_liquido|moeda_br }}</span></div>
+  <div><span class="fin-context__label">Beneficiário</span><span class="fin-context__value">{{ titulo.beneficiario_exibicao }}</span></div>
+  <div><span class="fin-context__label">Obra</span><span class="fin-context__value">{{ titulo.obra.nome|default:"—" }}</span></div>
+  <div><span class="fin-context__label">Vencimento</span><span class="fin-context__value">{{ titulo.vencimento|date:"d/m/Y"|default:"—" }}</span></div>
+  <div><span class="fin-context__label">Valor a pagar</span><span class="fin-context__value">{{ titulo.valor_liquido|moeda_br }}</span></div>
 </div>
-<section class="fin-section">
-  <div class="fin-section__head"><h2>Programar</h2></div>
-  <form class="fin-section__body fin-tabs" method="post" action="{% url 'financeiro:pagamento_programar' titulo.pk %}">
-    {% csrf_token %}
-    {% for campo in form_programacao %}<div class="fin-field">{{ campo.label_tag }}{{ campo }}{{ campo.errors }}</div>{% endfor %}
-    <button type="submit" class="fin-btn">Salvar programação</button>
-  </form>
-</section>
-<section class="fin-section">
-  <div class="fin-section__head"><h2>Efetivar</h2></div>
-  <form method="post" enctype="multipart/form-data" class="fin-section__body">
-    {% csrf_token %}
+<div class="fin-grid-equal">
+<section class="fin-section" aria-labelledby="t-efetivar">
+  <div class="fin-section__head"><h2 id="t-efetivar">Confirmar pagamento</h2></div>
+  <form method="post" enctype="multipart/form-data" class="fin-section__body">{% csrf_token %}
     {% if form.non_field_errors %}<div class="fin-form-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
-    <div class="fin-tabs">
-      {% for campo in form %}<div class="fin-field">{{ campo.label_tag }}{{ campo }}{{ campo.errors }}</div>{% endfor %}
-      <button type="submit" class="fin-btn fin-btn--primary">Registrar pagamento</button>
+    <div class="fin-form-grid">
+      {% for campo in form %}{% if campo.name == 'pago' %}<label class="fin-check-linha fin-field--full">{{ campo }} {{ campo.label }} de {{ titulo.valor_liquido|moeda_br }}</label>{{ campo.errors }}{% else %}{% include 'financeiro/_campo_solicitacao.html' %}{% endif %}{% endfor %}
     </div>
+    <div class="fin-form-footer__actions fin-form-footer"><button type="submit" class="fin-btn fin-btn--primary">Registrar pagamento</button></div>
   </form>
 </section>
+<section class="fin-section" aria-labelledby="t-programar">
+  <div class="fin-section__head"><h2 id="t-programar">Programar data</h2></div>
+  <form class="fin-section__body" method="post" action="{% url 'financeiro:pagamento_programar' titulo.pk %}">{% csrf_token %}
+    <div class="fin-form-grid">{% for campo in form_programacao %}{% include 'financeiro/_campo_solicitacao.html' %}{% endfor %}</div>
+    <div class="fin-form-footer__actions fin-form-footer"><button type="submit" class="fin-btn">Salvar programação</button></div>
+  </form>
+</section>
+</div>
 {% endblock %}

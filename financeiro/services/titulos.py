@@ -8,6 +8,8 @@ from django.utils import timezone
 from compras.models import PedidoCompra
 from financeiro.models import LiberacaoFinanceiraPedido, Pagamento, TituloPagar
 from financeiro.services.auditoria import registrar_evento
+from financeiro.services.conferencia import exigir_sem_envio_externo, reabrir_conferencia_se_concluida
+from financeiro.services.malotes import invalidar_itens_do_titulo
 from financeiro.services.numeracao import gerar_numero
 from financeiro.services.notificacoes import notificar_aprovadores
 from financeiro.services.regras import distribuir_valor_parcelas
@@ -29,11 +31,18 @@ def bloquear_titulo(titulo):
 
 
 def reabrir_aprovacao(titulo, *, usuario, motivo):
-    """Invalida o ciclo de um título bloqueado e mantém as decisões anteriores."""
-    if titulo.status not in {
-        TituloPagar.Status.AGUARDANDO_APROVACAO, TituloPagar.Status.APROVADO, TituloPagar.Status.REJEITADO,
-    }:
+    """Invalida o ciclo de um título bloqueado e mantém as decisões anteriores.
+
+    Contas de Compras voltam à conferência e só são reenviadas por ação explícita.
+    As demais origens não têm conferência e aguardam nova decisão no ciclo seguinte.
+    """
+    if titulo.exige_conferencia:
+        reabrir_conferencia_se_concluida(titulo, usuario=usuario, motivo=f"{motivo} A conta voltou para a conferência.")
         return
+    if titulo.status not in {TituloPagar.Status.AGUARDANDO_APROVACAO, TituloPagar.Status.APROVADO}:
+        return  # contas devolvidas só retornam à aprovação por envio explícito
+    if titulo.status == TituloPagar.Status.APROVADO:
+        invalidar_itens_do_titulo(titulo, motivo)
     titulo.ciclo_aprovacao += 1
     titulo.status = TituloPagar.Status.AGUARDANDO_APROVACAO
     titulo.save(update_fields=["ciclo_aprovacao", "status", "atualizado_em"])
@@ -113,6 +122,7 @@ def atualizar_titulo(titulo, *, usuario, dados, motivo="Dados da Conta a Pagar a
     titulo, liberacao = bloquear_titulo(titulo)
     if titulo.esta_pago:
         raise ValueError("Conta paga não pode ser alterada. Estorne o pagamento antes de qualquer ajuste financeiro.")
+    exigir_sem_envio_externo(titulo)
     dados = dados.copy()
     if liberacao and liberacao.valor_esperado is not None and "obra" in dados and dados["obra"] != titulo.obra:
         raise ValueError("A obra desta conta deve corresponder ao recebimento que a originou.")
@@ -182,6 +192,7 @@ def cancelar_titulo(titulo, *, usuario, motivo):
         raise ValueError("Conta paga não pode ser cancelada. Estorne o pagamento primeiro.")
     if titulo.status == TituloPagar.Status.CANCELADO:
         return titulo
+    exigir_sem_envio_externo(titulo)
     if liberacao and liberacao.tipo == LiberacaoFinanceiraPedido.Tipo.ANTECIPACAO:
         demais_antecipacoes = LiberacaoFinanceiraPedido.objects.filter(
             pedido_id=liberacao.pedido_id,
@@ -198,7 +209,8 @@ def cancelar_titulo(titulo, *, usuario, motivo):
     titulo.status = TituloPagar.Status.CANCELADO
     titulo.cancelado_em = timezone.now()
     titulo.save(update_fields=["status", "cancelado_em", "atualizado_em"])
-    registrar_evento(titulo, "CANCELADO", motivo or "Conta a Pagar cancelada.", usuario)
+    malotes = invalidar_itens_do_titulo(titulo, motivo or "Conta a Pagar cancelada.")
+    registrar_evento(titulo, "CANCELADO", motivo or "Conta a Pagar cancelada.", usuario, {"malotes_invalidados": malotes})
     if liberacao:
         if liberacao.valor_esperado is not None and liberacao.recebimento_id:
             referencia = f"COMPRA_LIBERACAO:{liberacao.pk}"

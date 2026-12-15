@@ -11,7 +11,7 @@ from django.db.models.functions import Coalesce, Greatest
 from django.utils.dateparse import parse_date
 
 from financeiro.models import AprovacaoTituloFinanceiro, Pagamento, TituloPagar
-from financeiro.services.fluxo_caixa import STATUS_ABERTOS
+from financeiro.services.fluxo_caixa import filtro_titulos_abertos
 
 
 PERIODOS = (
@@ -20,6 +20,15 @@ PERIODOS = (
     ("7", "Próximos 7 dias"), ("30", "Próximos 30 dias"),
     ("data", "Data específica"), ("intervalo", "Intervalo de datas"),
     ("este_mes", "Este mês"), ("mes", "Mês específico"),
+)
+
+# As cinco situações apresentadas ao usuário. Os valores internos continuam aceitos nos filtros.
+STATUS_VISIVEIS = (
+    ("CONFERENCIA", "Em conferência"),
+    (TituloPagar.Status.AGUARDANDO_APROVACAO.value, "Aguardando aprovação"),
+    (TituloPagar.Status.APROVADO.value, "Aprovado"),
+    (TituloPagar.Status.PAGO.value, "Pago"),
+    (TituloPagar.Status.CANCELADO.value, "Cancelado"),
 )
 
 MOEDA = DecimalField(max_digits=18, decimal_places=2)
@@ -92,13 +101,17 @@ def filtrar_titulos_base(parametros):
         valor = parametros.get(campo)
         if valor in choices.values:
             qs = qs.filter(**{campo: valor})
+    if parametros.get("status") == "CONFERENCIA":
+        qs = qs.filter(TituloPagar.filtro_em_conferencia())
+    if pedido := _inteiro_positivo(parametros.get("pedido")):
+        qs = qs.filter(pedido_id=pedido)
     busca = (parametros.get("q") or "").strip()[:150]
     if busca:
         qs = qs.filter(
             Q(numero__icontains=busca) | Q(documento_numero__icontains=busca) | Q(descricao__icontains=busca)
             | Q(beneficiario_nome__icontains=busca) | Q(fornecedor__nome__icontains=busca)
             | Q(fornecedor__nome_fantasia__icontains=busca) | Q(pedido__numero__icontains=busca)
-            | Q(origem_detalhe__icontains=busca)
+            | Q(origem_detalhe__icontains=busca) | Q(beneficiario_documento__icontains=busca)
         )
     if parametros.get("excluir_cancelados") == "1":
         qs = qs.exclude(status=TituloPagar.Status.CANCELADO)
@@ -136,7 +149,7 @@ def recorte_contas_a_pagar(parametros, hoje):
         filtros["abertas"] = "1"
     base = filtrar_titulos_base(filtros)
     if filtros.get("abertas") == "1" or atalho == "sem_data":
-        base = base.filter(status__in=STATUS_ABERTOS)
+        base = base.filter(filtro_titulos_abertos())
     if atalho == "sem_data":
         base = base.filter(vencimento__isnull=True)
     periodo, inicio, fim = periodo_vencimento(filtros, hoje)
@@ -158,7 +171,7 @@ def filtrar_por_vencimento(qs, inicio, fim):
 def indicadores_agenda(base, titulos_periodo, hoje, inicio, fim):
     """Cada título contribui uma vez por indicador, pelo saldo do modelo."""
     saldo = saldo_titulo_sql()
-    totais = titulos_periodo.filter(status__in=STATUS_ABERTOS).aggregate(
+    totais = titulos_periodo.filter(filtro_titulos_abertos()).aggregate(
         vencido=Sum(saldo, filter=Q(vencimento__lt=hoje)),
         hoje=Sum(saldo, filter=Q(vencimento=hoje)),
         aprovado_hoje=Sum(saldo, filter=Q(vencimento=hoje, status=TituloPagar.Status.APROVADO)),

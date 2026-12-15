@@ -19,6 +19,7 @@ class PlanoFinanceiroForm(ERPModelForm):
         model = PlanoFinanceiro
         fields = ("codigo", "nome", "tipo", "pai", "ativo")
         labels = {
+            "codigo": "Código",
             "nome": "Classe / apropriação",
             "pai": "Classe financeira (deixe vazio para cadastrar uma classe)",
         }
@@ -39,9 +40,13 @@ class DespesaRecorrenteForm(ERPModelForm):
             "descricao", "fornecedor", "obra", "plano_financeiro", "valor",
             "dia_vencimento", "inicio", "fim", "ativo", "observacao",
         )
+        labels = {
+            "descricao": "Descrição", "plano_financeiro": "Apropriação", "dia_vencimento": "Dia do vencimento",
+            "inicio": "Início", "observacao": "Observação",
+        }
         widgets = {
-            "inicio": forms.DateInput(attrs={"type": "date"}),
-            "fim": forms.DateInput(attrs={"type": "date"}),
+            "inicio": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+            "fim": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "observacao": forms.Textarea(attrs={"rows": 3}),
         }
 

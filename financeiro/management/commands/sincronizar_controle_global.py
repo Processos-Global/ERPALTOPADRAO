@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from financeiro.models import EnvioControleGlobal
 from financeiro.services.controle_global import (
-    ErroControleGlobal, baixar_comprovante, consultar_estado, enviar_titulo, integracao_ativa,
+    ErroControleGlobal, baixar_comprovante, consultar_estado, integracao_ativa, tratar_envio_pendente,
 )
 
 MAX_TENTATIVAS = 50
@@ -27,9 +27,9 @@ class Command(BaseCommand):
         enviados = falhas = 0
         pendentes = EnvioControleGlobal.objects.exclude(situacao=EnvioControleGlobal.Situacao.ENVIADO).filter(
             tentativas__lt=MAX_TENTATIVAS,
-        ).order_by("ultima_tentativa_em")[:limite]
+        ).select_related("titulo").order_by("ultima_tentativa_em")[:limite]
         for envio in pendentes:
-            resultado = enviar_titulo(envio.titulo_id)
+            resultado = tratar_envio_pendente(envio)
             if resultado and resultado.situacao == EnvioControleGlobal.Situacao.ENVIADO:
                 enviados += 1
             else:

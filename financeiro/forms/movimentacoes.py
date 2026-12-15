@@ -8,7 +8,7 @@ class AjusteBancarioForm(ERPModelForm):
     class Meta:
         model = MovimentacaoBancaria
         fields = ("conta_bancaria", "tipo", "data", "valor", "descricao", "referencia_extrato")
-        widgets = {"data": forms.DateInput(attrs={"type": "date"})}
+        widgets = {"data": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

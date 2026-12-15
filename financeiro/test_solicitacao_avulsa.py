@@ -33,7 +33,7 @@ def dados_sinteticos():
         "obra": obra.pk, "fornecedor": fornecedor.pk, "plano_financeiro": apropriacao.pk,
         "tipo_pagamento": "OUTRO", "descricao": "Reparo", "especificacao_pagamento": "Manutenção de teste",
         "valor_original": "100.00", "desconto": "0", "juros": "0", "multa": "0",
-        "outros_acrescimos": "0", "vencimento": "2026-11-30", "quantidade_parcelas": 3, "intervalo_dias": 30,
+        "outros_acrescimos": "0", "vencimento": "2026-11-30", "quantidade_parcelas": 3, "intervalo_dias": 30, "meio_pagamento": "BOLETO",
     }
 
 

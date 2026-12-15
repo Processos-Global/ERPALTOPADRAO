@@ -1,260 +1,90 @@
-{% extends "financeiro/base_financeiro.html" %}{% load financeiro_extras l10n %}
-
-{% block financeiro_title %}Pacotes de pagamento{% endblock %}
-
+{% extends "financeiro/base_financeiro.html" %}
+{% load financeiro_extras l10n %}
+{% block financeiro_title %}Malotes de pagamento{% endblock %}
+{% block fin_icone %}package{% endblock %}
+{% block fin_titulo %}Malotes de pagamento{% endblock %}
+{% block fin_descricao %}Reúna contas aprovadas, de uma ou várias obras, para executar os pagamentos. Emitir o malote não registra pagamento.{% endblock %}
+{% block fin_acoes %}<a class="fin-btn" href="#historico-emissoes">Histórico de malotes</a>{% endblock %}
 {% block financeiro_content %}
-
 {% pode_financeiro "PAGAR" as pode_emitir_relatorio %}
-
-<div class="saari-report"><header class="fin-head"><h1 class="fin-title">Pacotes de pagamento</h1></header>
-{% include 'financeiro/_abas_pagamentos.html' %}
-
-<style>
-/* Esta tela reutiliza o design system de financeiro/_styles.html. */
-.saari-report{min-width:0}
-.saari-report .fin-head{margin-bottom:16px}
-.saari-report .fin-section{margin-bottom:16px}
-.saari-report .fin-section__head{gap:12px;flex-wrap:wrap}
-.saari-report .fin-section__body{padding:16px 18px}
-.saari-report .saari-filter-section{overflow:visible}
-.saari-report #filtro-obras-form{display:grid;grid-template-columns:minmax(210px,2fr) minmax(142px,1fr) minmax(142px,1fr) auto;gap:12px;align-items:end;margin:0;border:0;padding:0;background:transparent;box-shadow:none}
-.saari-report #filtro-obras-form .fin-filter-field{min-width:0;margin:0}
-.saari-report #filtro-obras-form .fin-filter-field label{display:block;margin-bottom:6px}
-.saari-report #filtro-obras-form .fin-control{width:100%;min-height:40px;box-sizing:border-box;margin:0}
-.saari-report #filtro-obras-form .fin-toolbar__actions{display:flex;align-items:center;gap:7px;margin:0;flex-wrap:nowrap}
-.saari-report .saari-obras-filter{position:relative}
-.saari-report .saari-obras-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;cursor:pointer}
-.saari-report #resumo-obras{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.saari-obras-panel{position:fixed;z-index:10050;width:360px;max-width:calc(100vw - 24px);padding:12px;border:1px solid var(--fin-line);border-radius:10px;background:var(--fin-card,#fff);color:var(--fin-text);box-shadow:0 15px 34px rgba(45,32,28,.14);max-height:310px;overflow-y:auto}
-.saari-obras-panel[hidden],.saari-detail-row[hidden]{display:none!important}
-.saari-obras-search{width:100%;min-height:38px;padding:8px 10px;margin:0 0 8px;border:1px solid var(--fin-line);border-radius:8px;background:var(--fin-card,#fff);color:inherit;font:inherit;font-size:13px}
-.saari-obras-tools{display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;padding-bottom:7px;border-bottom:1px solid var(--fin-line-soft)}
-.saari-obras-tools button{border:0;background:transparent;color:var(--fin-primary-dark);font-size:12px;font-weight:750;cursor:pointer}
-.saari-obra-option{display:flex;align-items:center;gap:10px;padding:8px;margin:0;border-radius:7px;cursor:pointer;font-size:13px}
-.saari-obra-option:hover{background:var(--fin-primary-soft)}
-.saari-obra-option[hidden]{display:none!important}
-.saari-report input[type=checkbox],.saari-obras-panel input[type=checkbox]{width:16px;height:16px;accent-color:var(--fin-primary-dark);cursor:pointer}
-.saari-report .fin-table-wrap{width:100%;overflow-x:auto}
-.saari-report .saari-payment-table{min-width:1040px}
-.saari-report .saari-history-grid{min-width:1010px;table-layout:fixed}
-.saari-report .saari-payment-table th:first-child,.saari-report .saari-payment-table td:first-child{text-align:center;width:44px}
-.saari-report .saari-payment-table .fin-main-cell{min-width:210px}
-.saari-report .saari-payment-table .fin-main-cell small{display:block;margin-top:3px;color:var(--fin-muted);font-size:11px}
-.saari-report .saari-payment-table select.fin-control{width:150px;min-height:36px;padding:6px 8px;font-size:12px}
-.saari-report .fin-money{text-align:right!important;white-space:nowrap}
-.saari-report .saari-duplicado{display:block;margin-top:5px;color:var(--fin-danger);font-size:11px;font-weight:750}
-.saari-report .saari-selection-summary{display:flex;align-items:center;gap:28px;flex-wrap:wrap;padding:13px 18px;border-top:1px solid var(--fin-line-soft);background:var(--fin-primary-soft)}
-.saari-report .saari-selection-label{display:block;margin-bottom:3px;color:var(--fin-muted);font-size:11px;font-weight:750}
-.saari-report .saari-selection-summary strong{color:var(--fin-primary-deep);font-size:16px;font-weight:820}
-.saari-report .saari-history-grid th:nth-child(1){width:15%}
-.saari-report .saari-history-grid th:nth-child(2){width:16%}
-.saari-report .saari-history-grid th:nth-child(3){width:17%}
-.saari-report .saari-history-grid th:nth-child(4){width:9%}
-.saari-report .saari-history-grid th:nth-child(5){width:14%}
-.saari-report .saari-history-grid th:nth-child(6){width:18%}
-.saari-report .saari-history-grid th:nth-child(7){width:11%}
-.saari-report .saari-center{text-align:center!important}
-.saari-report .saari-download-col{text-align:center}
-.saari-report .saari-package-number{color:var(--fin-primary-deep);font-weight:820;white-space:nowrap}
-.saari-report .saari-quiet{color:var(--fin-muted);font-size:12px}
-.saari-report .saari-count-pill{display:inline-flex;justify-content:center;min-width:30px;padding:4px 8px;border-radius:6px;background:var(--fin-primary-soft);font-weight:750}
-.saari-report .saari-history-count{color:var(--fin-muted);font-size:12px;font-weight:750}
-.saari-report .saari-inline-actions{display:flex;justify-content:center;gap:6px;white-space:nowrap}
-.saari-report .saari-table-action,.saari-report .saari-obra-menu-links a{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:6px 10px;border:1px solid var(--fin-line);border-radius:7px;background:var(--fin-card,#fff);color:var(--fin-primary-dark);font:inherit;font-size:11.5px;font-weight:750;text-decoration:none;white-space:nowrap;cursor:pointer;line-height:1.2}
-.saari-report .saari-table-action:hover,.saari-report .saari-obra-menu-links a:hover{background:var(--fin-primary-soft);color:var(--fin-primary-dark);border-color:var(--fin-primary)}
-.saari-report .saari-by-obra-trigger[aria-expanded=true]{background:var(--fin-primary-soft);border-color:var(--fin-primary)}
-.saari-report .saari-chevron{display:inline-block;transition:transform .15s}
-.saari-report .saari-by-obra-trigger[aria-expanded=true] .saari-chevron{transform:rotate(180deg)}
-.saari-report .saari-detail-row>td{padding:0!important;background:var(--fin-primary-soft);border-bottom:1px solid var(--fin-line)!important}
-.saari-report .saari-detail-content{padding:14px 18px 18px}
-.saari-report .saari-detail-title{font-size:12px;font-weight:820;color:var(--fin-primary-deep);margin-bottom:10px}
-.saari-report .saari-detail-title span{font-weight:500;color:var(--fin-muted)}
-.saari-report .saari-obra-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.saari-report .saari-obra-grid-item{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;padding:10px 12px;background:var(--fin-card,#fff);border:1px solid var(--fin-line);border-radius:8px}
-.saari-report .saari-obra-grid-name{font-size:12px;font-weight:700;min-width:0;overflow-wrap:anywhere}
-.saari-report .saari-obra-menu-links{display:flex;gap:6px;flex-shrink:0}
-.saari-report .saari-obra-menu-empty{font-size:12px;color:var(--fin-muted)}
-@media(max-width:1040px){.saari-report #filtro-obras-form{grid-template-columns:minmax(210px,2fr) repeat(2,minmax(138px,1fr))}.saari-report #filtro-obras-form .fin-toolbar__actions{grid-column:1/-1;justify-content:flex-end}}
-@media(max-width:650px){.saari-report #filtro-obras-form{grid-template-columns:repeat(2,minmax(0,1fr))}.saari-report .saari-obras-filter{grid-column:1/-1}.saari-report #filtro-obras-form .fin-toolbar__actions{justify-content:flex-start}.saari-report .saari-obra-grid{grid-template-columns:1fr}.saari-report .saari-selection-summary{gap:16px}}
-</style>
-
-<section class="fin-section saari-filter-section"><div class="fin-section__head"><div><h2>Filtros de pagamentos</h2><p>Escolha as obras e o período para localizar pagamentos aprovados.</p></div></div><div class="fin-section__body"><form method="get" class="fin-toolbar saari-filter-row" id="filtro-obras-form" data-local-submit-loading>
-
-<div class="fin-filter-field saari-obras-filter"><label id="label-obras">Obras</label><button type="button" class="fin-control saari-obras-trigger" id="abrir-obras" aria-expanded="false" aria-controls="painel-obras"><span id="resumo-obras">Todas as obras</span><span aria-hidden="true">▾</span></button><div class="saari-obras-panel" id="painel-obras" hidden><input type="search" id="busca-obras" class="saari-obras-search" placeholder="Buscar obra..." aria-label="Buscar obra"><div class="saari-obras-tools"><button type="button" id="marcar-obras">Selecionar todas</button><button type="button" id="limpar-obras">Limpar seleção</button></div>{% for obra in obras %}<label class="saari-obra-option"><input type="checkbox" name="obra" value="{{ obra.obra_id }}" class="saari-obra-check" {% if obra.obra_id in obras_selecionadas %}checked{% endif %}><span>{{ obra.obra__nome }}</span></label>{% empty %}<p>Nenhuma obra cadastrada.</p>{% endfor %}</div></div>
-
-<div class="fin-filter-field"><label>De</label><input class="fin-control" type="date" name="inicio" value="{{ data_inicio|date:'Y-m-d' }}"></div><div class="fin-filter-field"><label>Até</label><input class="fin-control" type="date" name="fim" value="{{ data_fim|date:'Y-m-d' }}"></div><div class="fin-toolbar__actions"><button class="fin-btn fin-btn--primary" type="submit">Filtrar</button><a class="fin-btn" href="{% url 'financeiro:relatorios_pagamento' %}">Limpar</a></div></form></div></section>
-
-<section class="fin-section saari-payment-section"><form method="post" action="{% url 'financeiro:relatorio_pagamento_emitir' %}" id="pacote-form" data-download>{% csrf_token %}{% for id in obra_ids %}<input type="hidden" name="obra" value="{{ id }}">{% endfor %}<input type="hidden" name="inicio" value="{{ data_inicio|date:'Y-m-d' }}"><input type="hidden" name="fim" value="{{ data_fim|date:'Y-m-d' }}"><div class="fin-section__head"><div><h2>Pagamentos aprovados</h2><p>{{ itens_preview|length }} pagamentos disponíveis</p></div>{% if pode_emitir_relatorio %}<button type="submit" class="fin-btn fin-btn--primary" id="btn-pacote" disabled>Gerar pacote de pagamento</button>{% endif %}</div><div class="fin-section__body--flush fin-table-wrap saari-payment-table-wrap"><table class="fin-table saari-payment-table"><thead><tr><th style="width:42px"><input type="checkbox" id="selecionar-todos" aria-label="Selecionar toda a página"></th><th>Pagamento / Beneficiário</th><th>Obra</th><th>Aprovação</th><th>Vencimento</th><th>Documento / parcela</th><th>Meio de pagamento</th><th style="text-align:right">Valor</th></tr></thead><tbody>{% for item in itens_preview %}<tr><td><input class="pagamento-check" type="checkbox" name="aprovacoes" value="{{ item.aprovacao.pk }}" data-valor="{{ item.valor|unlocalize }}" data-obra="{{ item.titulo.obra_id|default_if_none:'administrativo'|unlocalize }}" {% if not pode_emitir_relatorio or item.duplicado %}disabled{% endif %}></td><td class="fin-main-cell"><strong>{{ item.titulo.beneficiario_exibicao }}</strong><small>{{ item.titulo.numero }} · {{ item.titulo.descricao }}</small></td><td>{{ item.titulo.obra|default:"—" }}</td><td>{{ item.aprovacao.criado_em|date:'d/m/Y' }}</td><td>{{ item.titulo.vencimento|date:'d/m/Y'|default:'—' }}</td><td>{{ item.titulo.documento_numero|default:"Sem número" }} · {{ item.titulo.rotulo_parcela }}{% if item.duplicado %}<small class="saari-duplicado">Duplicidade: emissão bloqueada</small>{% endif %}</td><td><select class="fin-control" name="meio_{{ item.aprovacao.pk }}" aria-label="Meio de pagamento {{ item.titulo.numero }}"><option value="">Selecione...</option>{% for codigo, rotulo in meios_pagamento %}<option value="{{ codigo }}" {% if codigo == item.meio %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}</select></td><td class="fin-money">{{ item.valor|moeda_br }}</td></tr>{% empty %}<tr><td colspan="8" class="fin-empty">Nenhum pagamento aprovado disponível para esses filtros.</td></tr>{% endfor %}</tbody></table></div><div class="fin-section__body saari-selection-summary"><div><span class="saari-selection-label">Pagamentos selecionados</span><strong id="qtd-selecionados">0 selecionados</strong></div><div><span class="saari-selection-label">Valor total selecionado</span><strong id="total-selecionado">R$ 0,00</strong></div><p id="malote-obra-aviso" role="status" hidden></p></div></form>{% include 'financeiro/_paginacao.html' %}</section>
-
-<section class="fin-section saari-history" id="historico-emissoes">
-  <div class="fin-section__head">
-    <div><h2>Histórico de emissões</h2><p>Pacotes gerados e arquivos para download.</p></div>
-    <span class="saari-history-count">{{ historico|length }} pacote{{ historico|length|pluralize }}</span>
+<form method="get" class="fin-toolbar" id="filtro-obras-form" aria-label="Filtros de contas disponíveis" data-local-submit-loading data-fin-catalogo-url="{% url 'financeiro:titulo_catalogo' %}">
+  <div class="fin-filter-field"><label id="rotulo-obras">Obras</label>
+    <details class="fin-obras">
+      <summary class="fin-control" aria-labelledby="rotulo-obras resumo-obras"><span id="resumo-obras" data-obras-resumo>Todas as obras</span><span aria-hidden="true">▾</span></summary>
+      <div class="fin-obras__painel">
+        <input type="search" class="fin-control" placeholder="Buscar obra" aria-label="Buscar obra">
+        {% for obra in obras %}<label><input type="checkbox" name="obra" value="{{ obra.obra_id|unlocalize }}" {% if obra.obra_id in obras_selecionadas %}checked{% endif %}><span>{{ obra.obra__nome }}</span></label>{% empty %}<p>Nenhuma obra com contas aprovadas.</p>{% endfor %}
+      </div>
+    </details>
   </div>
-  <div class="fin-table-wrap saari-history-table-wrap">
-    <table class="fin-table saari-history-grid">
-      <thead><tr>
-        <th scope="col">Pacote</th><th scope="col">Data da emissão</th><th scope="col">Responsável</th>
-        <th scope="col" class="saari-center">Pagamentos</th><th scope="col" class="fin-money">Valor total</th>
-        <th scope="col" class="saari-download-col">Pacote completo</th><th scope="col" class="saari-download-col">Por obra</th>
-      </tr></thead>
-      <tbody>
-        {% for rel in historico %}
-        <tr class="saari-history-row">
-          <td><strong class="saari-package-number">{{ rel.numero }}</strong></td>
-          <td class="saari-quiet">{{ rel.emitido_em|date:"d/m/Y H:i" }}</td>
-          <td class="saari-quiet">{% if rel.emitido_por %}{{ rel.emitido_por.get_full_name|default:rel.emitido_por.username }}{% else %}—{% endif %}</td>
-          <td class="saari-center"><span class="saari-count-pill">{{ rel.quantidade_itens }}</span></td>
-          <td class="fin-money saari-amount"><strong>{{ rel.valor_total|moeda_br }}</strong></td>
-          <td class="saari-download-col">
-            <div class="saari-inline-actions">
-              <a class="saari-table-action" download href="{% url 'financeiro:relatorio_pagamento_excel' rel.pk %}" title="Baixar pacote completo em ZIP"><span aria-hidden="true">↓</span> ZIP</a>
-              <a class="saari-table-action" download href="{% url 'financeiro:relatorio_pagamento_excel' rel.pk %}?formato=xlsx" title="Baixar pacote completo em Excel"><span aria-hidden="true">↓</span> Excel</a>
-            </div>
-          </td>
-          <td class="saari-download-col">
-            <button type="button" class="saari-by-obra-trigger saari-table-action" data-package="{{ rel.pk }}" aria-expanded="false" aria-controls="obras-pacote-{{ rel.pk }}">Ver obras <span class="saari-chevron" aria-hidden="true">⌄</span></button>
-          </td>
-        </tr>
-        <tr class="saari-detail-row" id="obras-pacote-{{ rel.pk }}" hidden>
-          <td colspan="7">
-            <div class="saari-detail-content">
-              <div class="saari-detail-title">Arquivos separados por obra <span>— {{ rel.numero }}</span></div>
-              <div class="saari-obra-grid">
-                {% for obra in rel.obras_disponiveis %}
-                <div class="saari-obra-grid-item">
-                  <span class="saari-obra-grid-name" title="{{ obra.nome }}">{{ obra.nome }}</span>
-                  <span class="saari-obra-menu-links">
-                    <a download href="{% url 'financeiro:relatorio_pagamento_excel' rel.pk %}?obra={{ obra.id }}&amp;formato=xlsx" title="Baixar Excel da obra {{ obra.nome }}">Excel</a>
-                    <a download href="{% url 'financeiro:relatorio_pagamento_excel' rel.pk %}?obra={{ obra.id }}" title="Baixar ZIP da obra {{ obra.nome }}">ZIP</a>
-                  </span>
-                </div>
-                {% empty %}<div class="saari-obra-menu-empty">Nenhuma obra disponível para download individual neste pacote.</div>{% endfor %}
-              </div>
-            </div>
-          </td>
-        </tr>
-        {% empty %}<tr><td colspan="7" class="fin-empty">Nenhum pacote emitido até o momento.</td></tr>{% endfor %}
-      </tbody>
+  {% include 'financeiro/_filtro_fornecedor.html' %}
+  <label class="fin-filter-field">Vencimento de<input class="fin-control" type="date" name="inicio" value="{{ data_inicio|date:'Y-m-d' }}"></label>
+  <label class="fin-filter-field">Vencimento até<input class="fin-control" type="date" name="fim" value="{{ data_fim|date:'Y-m-d' }}"></label>
+  <div class="fin-toolbar__actions"><button class="fin-btn fin-btn--primary" type="submit">Filtrar</button><a class="fin-btn" href="{% url 'financeiro:relatorios_pagamento' %}">Limpar</a></div>
+</form>
+
+<section class="fin-section" id="contas-disponiveis" data-selecao aria-labelledby="t-disponiveis">
+  <form method="post" action="{% url 'financeiro:relatorio_pagamento_emitir' %}" id="malote-form" data-download>{% csrf_token %}
+  {% for id in obra_ids %}<input type="hidden" name="obra" value="{{ id|unlocalize }}">{% endfor %}
+  {% if fornecedor_id %}<input type="hidden" name="fornecedor" value="{{ fornecedor_id|unlocalize }}">{% endif %}
+  <input type="hidden" name="inicio" value="{{ data_inicio|date:'Y-m-d' }}"><input type="hidden" name="fim" value="{{ data_fim|date:'Y-m-d' }}">
+  <div class="fin-section__head"><h2 id="t-disponiveis">Contas disponíveis</h2><p class="fin-resumo"><span><strong>{{ resumo.quantidade }}</strong> conta{{ resumo.quantidade|pluralize }}</span><span>Total <strong>{{ resumo.valor|moeda_br }}</strong></span></p></div>
+  <div class="fin-table-wrap">
+    <table class="fin-table fin-table--grade fin-table--cartoes">
+      <thead><tr><th scope="col" class="fin-col-check"><input type="checkbox" data-selecionar-todos aria-label="Selecionar todas as contas da página"></th><th scope="col">Fornecedor e conta</th><th scope="col">Obra</th><th scope="col">Parcela</th><th scope="col">Vencimento</th><th scope="col">Documentos</th><th scope="col">Aprovação</th><th scope="col">Forma de pagamento</th><th scope="col" class="fin-money">Valor</th></tr></thead>
+      <tbody>{% for item in itens_preview %}<tr>
+        <td class="fin-col-check" data-rotulo="Selecionar"><input type="checkbox" name="aprovacoes" value="{{ item.aprovacao.pk|unlocalize }}" {% include 'financeiro/_dados_selecao.html' with conta=item.titulo documentado=item.documentado %} {% if not pode_emitir_relatorio or item.duplicado %}disabled{% endif %}></td>
+        <td data-rotulo="Fornecedor" class="fin-main-cell"><div><strong>{{ item.titulo.beneficiario_exibicao }}</strong><small><a href="{% url 'financeiro:titulo_detalhe' item.titulo.pk %}?retorno={{ request.get_full_path|urlencode:'' }}">{{ item.titulo.numero }}</a> · {{ item.titulo|resumo_conta|truncatechars:80 }}</small></div></td>
+        <td data-rotulo="Obra">{{ item.titulo.obra.nome|default:"—" }}</td>
+        <td data-rotulo="Parcela" class="fin-date">{{ item.titulo.rotulo_parcela }}</td>
+        <td data-rotulo="Vencimento" class="fin-date"><span {% if item.titulo.esta_vencido %}class="fin-danger-text"{% endif %}>{{ item.titulo.vencimento|date:'d/m/Y'|default:'—' }}</span></td>
+        <td data-rotulo="Documentos"><div>{% if item.duplicado %}<span class="fin-badge fin-badge--danger">Documento repetido</span><small>Emissão bloqueada</small>{% elif item.documentado %}<span class="fin-badge fin-badge--success">Anexados</span>{% else %}<span class="fin-badge fin-badge--warning">Sem documento</span>{% endif %}{% if item.titulo.documento_numero %}<small>{{ item.titulo.documento_numero }}</small>{% endif %}</div></td>
+        <td data-rotulo="Aprovação" class="fin-date"><div>{{ item.aprovacao.criado_em|date:'d/m/Y' }}<small>{{ item.aprovacao.usuario|nome_usuario }}</small></div></td>
+        <td data-rotulo="Forma">{{ item.titulo.get_meio_pagamento_display|default:"Não informada" }}</td>
+        <td data-rotulo="Valor" class="fin-money">{{ item.valor|moeda_br }}</td>
+      </tr>{% empty %}<tr><td colspan="9" class="fin-empty"><strong>Nenhuma conta disponível para malote</strong>Entram aqui as contas aprovadas, não pagas e fora de outros malotes vigentes.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% if pode_emitir_relatorio %}
+  <div class="fin-selecao">{% include 'financeiro/_selecao.html' with completa=True %}<button type="button" class="fin-btn fin-btn--primary" data-exige-selecao data-revisar-malote disabled>Revisar e emitir malote</button></div>
+  <dialog class="fin-dialogo" id="malote-confirmacao" aria-labelledby="t-malote">
+    <div class="fin-dialogo__head"><h2 id="t-malote">Emitir malote</h2></div>
+    <div class="fin-dialogo__body">
+      {% include 'financeiro/_selecao.html' with completa=True %}
+      <ul class="fin-selecionadas" data-lista-selecionada></ul>
+      <p class="fin-muted">As contas continuam aprovadas até a confirmação de cada pagamento. O arquivo do malote é baixado em seguida.</p>
+    </div>
+    <div class="fin-dialogo__acoes"><button class="fin-btn" type="button" data-fechar-dialogo>Voltar</button><button class="fin-btn fin-btn--primary" type="submit" data-confirmar>Emitir malote</button></div>
+  </dialog>
+  {% endif %}
+  </form>
+  <div class="fin-section__body" id="malote-emitido" hidden><div class="fin-alerta fin-alerta--ok"><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg><div><strong>Malote enviado para emissão</strong><p>O download começa em instantes. <a href="{% url 'financeiro:relatorios_pagamento' %}">Atualizar a lista e o histórico</a></p></div></div></div>
+  {% include 'financeiro/_paginacao.html' %}
+</section>
+
+<section class="fin-section" id="historico-emissoes" aria-labelledby="t-historico">
+  <div class="fin-section__head"><h2 id="t-historico">Histórico de malotes</h2><span class="fin-muted">{{ historico|length }} malote{{ historico|length|pluralize }}</span></div>
+  <div class="fin-table-wrap">
+    <table class="fin-table fin-table--cartoes">
+      <thead><tr><th scope="col">Malote</th><th scope="col">Emissão</th><th scope="col">Obras</th><th scope="col" class="fin-money">Contas</th><th scope="col">Situação</th><th scope="col" class="fin-money">Valor total</th><th scope="col" class="fin-col-acoes">Arquivos</th></tr></thead>
+      <tbody>{% for rel in historico %}<tr>
+        {% url 'financeiro:relatorio_pagamento_excel' rel.pk as arquivo_url %}
+        <td data-rotulo="Malote" class="fin-date"><strong>{{ rel.numero }}</strong></td>
+        <td data-rotulo="Emissão"><div>{{ rel.emitido_em|date:"d/m/Y H:i" }}<small>{{ rel.emitido_por|nome_usuario }}</small></div></td>
+        <td data-rotulo="Obras">{% for obra in rel.obras_disponiveis %}{{ obra.nome }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td>
+        <td data-rotulo="Contas" class="fin-money">{{ rel.quantidade_itens }}</td>
+        <td data-rotulo="Situação"><div><span>{{ rel.itens_pagos }} de {{ rel.quantidade_itens }} pagas</span>{% if rel.itens_invalidados %}<small class="fin-danger-text">{{ rel.itens_invalidados }} sem validade: não pagar por este malote</small>{% endif %}</div></td>
+        <td data-rotulo="Valor" class="fin-money">{{ rel.valor_total|moeda_br }}</td>
+        <td data-rotulo="" class="fin-col-acoes"><button class="fin-btn fin-btn--sm" type="button" data-abrir-dialogo="arquivos-{{ rel.pk|unlocalize }}">Baixar arquivos</button>
+          <dialog class="fin-dialogo" id="arquivos-{{ rel.pk|unlocalize }}" aria-labelledby="t-arquivos-{{ rel.pk|unlocalize }}">
+            <div class="fin-dialogo__head"><h2 id="t-arquivos-{{ rel.pk|unlocalize }}">{{ rel.numero }}</h2><button class="fin-btn fin-btn--sm" type="button" data-fechar-dialogo>Fechar</button></div>
+            <div class="fin-dialogo__body"><ul class="fin-docs">
+              <li><div class="fin-docs__nome"><strong>Malote completo</strong><small>O ZIP reúne planilha, PDF e documentos</small></div><a class="fin-btn fin-btn--sm" download href="{{ arquivo_url }}">ZIP</a><a class="fin-btn fin-btn--sm" download href="{{ arquivo_url }}?formato=xlsx">Excel</a><a class="fin-btn fin-btn--sm" download href="{{ arquivo_url }}?formato=pdf">PDF</a></li>
+              {% if rel.obras_disponiveis|length > 1 %}{% for obra in rel.obras_disponiveis %}<li><div class="fin-docs__nome"><strong>{{ obra.nome }}</strong></div><a class="fin-btn fin-btn--sm" download href="{{ arquivo_url }}?obra={{ obra.id|unlocalize }}">ZIP</a><a class="fin-btn fin-btn--sm" download href="{{ arquivo_url }}?obra={{ obra.id|unlocalize }}&amp;formato=xlsx">Excel</a><a class="fin-btn fin-btn--sm" download href="{{ arquivo_url }}?obra={{ obra.id|unlocalize }}&amp;formato=pdf">PDF</a></li>{% endfor %}{% endif %}
+            </ul></div>
+          </dialog></td>
+      </tr>{% empty %}<tr><td colspan="7" class="fin-empty"><strong>Nenhum malote emitido</strong>Os malotes ficam registrados aqui, com os arquivos para download.</td></tr>{% endfor %}</tbody>
     </table>
   </div>
 </section>
-</div>
-
-<script>
-
-(function(){
-
- const checks=[...document.querySelectorAll('.saari-obra-check')], trigger=document.getElementById('abrir-obras'), panel=document.getElementById('painel-obras'), summary=document.getElementById('resumo-obras'), search=document.getElementById('busca-obras');
-
-
-
- // Expansão dentro da própria linha: não cobre pacotes nem captura cliques de download.
-
- const menuTriggers=[...document.querySelectorAll('.saari-by-obra-trigger')];
-  document.querySelectorAll('a[download]').forEach(link=>{
-    link.addEventListener('click',event=>event.stopPropagation());
-  });
-
- menuTriggers.forEach(button=>{
-
-   const menu=document.getElementById(button.getAttribute('aria-controls'));
-
-   button.addEventListener('click',()=>{
-
-     const willOpen=menu.hidden;
-
-     menuTriggers.forEach(other=>{
-
-       const otherMenu=document.getElementById(other.getAttribute('aria-controls'));
-
-       otherMenu.hidden=true;
-
-       other.setAttribute('aria-expanded','false');
-
-     });
-
-     menu.hidden=!willOpen;
-
-     button.setAttribute('aria-expanded',willOpen?'true':'false');
-
-   });
-
- });
-
- // O painel vai para o body para não ser cortado pelo overflow dos cards do financeiro.
-
- document.body.appendChild(panel);
-
- const reposition=()=>{if(panel.hidden)return;const r=trigger.getBoundingClientRect();const w=Math.min(Math.max(r.width,300),370,innerWidth-24);panel.style.width=w+'px';panel.style.left=Math.max(12,Math.min(r.left,innerWidth-w-12))+'px';const below=innerHeight-r.bottom-12;const above=r.top-12;const openUp=below<210&&above>below;panel.style.maxHeight=Math.max(130,Math.min(315,openUp?above:below))+'px';panel.style.top=openUp?Math.max(8,r.top-Math.min(315,above)-5)+'px':r.bottom+5+'px';};
-
- const close=()=>{panel.hidden=true;trigger.setAttribute('aria-expanded','false');};
-
- const refresh=()=>{const selected=checks.filter(e=>e.checked);summary.textContent=!selected.length?'Todas as obras':selected.length===1?selected[0].nextElementSibling.textContent:selected.length+' obras selecionadas';};
-
- trigger.addEventListener('click',()=>{if(!panel.hidden){close();return;}panel.hidden=false;trigger.setAttribute('aria-expanded','true');reposition();search.focus();});
-
- document.addEventListener('pointerdown',e=>{if(!panel.contains(e.target)&&!trigger.contains(e.target))close();});
-
- document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
-
- window.addEventListener('resize',reposition);
-
- window.addEventListener('scroll',reposition,true);
-
- search.addEventListener('input',()=>{const q=search.value.trim().toLocaleLowerCase('pt-BR');checks.forEach(e=>{e.closest('label').hidden=!e.nextElementSibling.textContent.toLocaleLowerCase('pt-BR').includes(q);});});
-
- checks.forEach(e=>e.addEventListener('change',refresh));
-
- document.getElementById('marcar-obras').addEventListener('click',()=>{checks.forEach(e=>e.checked=true);refresh();});
-
- document.getElementById('limpar-obras').addEventListener('click',()=>{checks.forEach(e=>e.checked=false);refresh();});refresh();
-
- const boxes=[...document.querySelectorAll('.pagamento-check')], all=document.getElementById('selecionar-todos'),qtd=document.getElementById('qtd-selecionados'),total=document.getElementById('total-selecionado'),botao=document.getElementById('btn-pacote'),form=document.getElementById('pacote-form');
-
-  const avisoObra = document.getElementById('malote-obra-aviso');
-  const elegiveis = boxes.filter(box => !box.disabled);
-  const selecionados = () => elegiveis.filter(box => box.checked);
-  const obrasDosTitulos = titulos => new Set(titulos.map(box => box.dataset.obra));
-
-  function calc() {
-    const marcados = selecionados();
-    const soma = marcados.reduce((centavos, box) => {
-      const [inteiro, decimal = ''] = box.dataset.valor.split('.');
-      return centavos + BigInt(inteiro) * 100n + BigInt(decimal.padEnd(2, '0'));
-    }, 0n);
-    qtd.textContent = `${marcados.length} selecionado(s)`;
-    total.textContent = `R$ ${(soma / 100n).toLocaleString('pt-BR')},${String(soma % 100n).padStart(2, '0')}`;
-    all.checked = marcados.length > 0 && marcados.length === elegiveis.length;
-    all.indeterminate = marcados.length > 0 && !all.checked;
-    const misturadas = false;
-    avisoObra.hidden = !misturadas;
-    avisoObra.textContent = misturadas ? 'Selecione títulos de uma única obra por malote.' : '';
-    if (botao) botao.disabled = !marcados.length;
-  }
-
-  all.addEventListener('change', () => {
-    elegiveis.forEach(box => { box.checked = all.checked; });
-    calc();
-  });
-  elegiveis.forEach(box => box.addEventListener('change', calc));
-  form.addEventListener('submit', event => {
-    const marcados = selecionados();
-    if (!marcados.length) {
-      event.preventDefault();
-      return;
-    }
-    if (marcados.some(box => !form.elements.namedItem(`meio_${box.value}`).value)) {
-      event.preventDefault();
-      alert('Informe o meio de pagamento de todos os itens selecionados.');
-      return;
-    }
-    if (!confirm('Gerar o malote com os pagamentos selecionados?')) event.preventDefault();
-  });
-  calc();
-  window.addEventListener('pageshow', calc);
-})();
-
-</script>
-
 {% endblock %}

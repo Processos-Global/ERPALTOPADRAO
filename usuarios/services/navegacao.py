@@ -3,12 +3,8 @@ from django.urls import reverse
 
 
 PAIS_FINANCEIRO = {
-    "financeiro:agenda": "financeiro:titulos",
-    "financeiro:compromissos": "financeiro:previsoes",
-    "financeiro:liberacoes": "financeiro:previsoes",
-    "financeiro:relatorios_pagamento": "financeiro:pagamentos",
-    "financeiro:relatorio_pagamento_excel": "financeiro:pagamentos",
-    "financeiro:gastos": "financeiro:indicadores",
+    "financeiro:liberacoes": "financeiro:compromissos",
+    "financeiro:relatorio_pagamento_excel": "financeiro:relatorios_pagamento",
     "financeiro:analises": "financeiro:indicadores",
     "financeiro:despesas_recorrentes": "financeiro:plano_financeiro",
     "financeiro:despesa_recorrente_editar": "financeiro:plano_financeiro",
@@ -86,21 +82,37 @@ def _secoes_financeiro(access):
     visualizar = access["financeiro"]
     return [
         ("financeiro:dashboard", "Visão geral", "financeiro saldo vencimento", visualizar),
-        ("financeiro:titulos", "Solicitações de pagamento", "títulos contas a pagar agenda vencimentos", visualizar),
-        ("financeiro:titulo_novo", "Solicitações de pagamento", "nova solicitação lançar título", access["lancar_titulos"] and not visualizar),
+        ("financeiro:conferencia", "Conferência", "conferir notas boletos vencimentos compras pedidos", visualizar),
         ("financeiro:aprovacoes", "Aprovações", "decidir revisão pagamentos", access["aprovar_financeiro"]),
-        ("financeiro:pagamentos", "Pagamentos", "programados efetivados malote relatórios de pagamento", visualizar),
-        ("financeiro:previsoes", "Planejamento financeiro", "previsões compromissos contratos despesas recorrentes", visualizar),
-        ("financeiro:indicadores", "Relatórios e indicadores", "análises gastos exportações", visualizar),
-        ("financeiro:plano_financeiro", "Configurações", "apropriações plano financeiro despesas recorrentes", access["administrar_financeiro"]),
+        ("financeiro:titulos", "Contas a pagar", "títulos solicitações de pagamento vencimentos", visualizar),
+        ("financeiro:titulo_novo", "Nova solicitação", "lançar título solicitação de pagamento", access["lancar_titulos"] and not visualizar),
+        ("financeiro:relatorios_pagamento", "Malotes de pagamento", "pacotes relatórios de pagamento banco", visualizar),
+        ("financeiro:pagamentos", "Pagamentos realizados", "programados efetivados estornos comprovantes", visualizar),
+        ("financeiro:agenda", "Agenda", "calendário vencimentos", visualizar),
+        ("financeiro:compromissos", "Compromissos", "pedidos contratos contratado", visualizar),
+        ("financeiro:previsoes", "Planejamento", "previsões planejamento financeiro desembolso", visualizar),
+        ("financeiro:indicadores", "Indicadores", "análises exportações", visualizar),
+        ("financeiro:gastos", "Relatórios", "gastos realizado por obra fornecedor", visualizar),
+        ("financeiro:plano_financeiro", "Cadastros financeiros", "apropriações plano financeiro despesas recorrentes configurações", access["administrar_financeiro"]),
     ]
+
+
+# Consultas e cadastros ficam separados das etapas diárias do pagamento.
+FINANCEIRO_APOIO = {
+    "financeiro:agenda", "financeiro:compromissos", "financeiro:previsoes", "financeiro:indicadores",
+    "financeiro:gastos", "financeiro:plano_financeiro",
+}
 
 
 def menu_financeiro(request, access, entries=None):
     if entries is None:
         entries = _entries(request, _secoes_financeiro(access))
+    for entry in entries:
+        entry["apoio"] = entry["route"] in FINANCEIRO_APOIO
     return {
         "entries": entries,
+        "principais": [entry for entry in entries if not entry["apoio"]],
+        "apoio": [entry for entry in entries if entry["apoio"]],
         "branch": _active_branch(request, entries, PAIS_FINANCEIRO),
         "pode_lancar": access["lancar_titulos"],
         "pode_administrar": access["administrar_financeiro"],

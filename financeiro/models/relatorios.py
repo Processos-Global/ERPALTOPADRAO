@@ -75,6 +75,11 @@ class ItemRelatorioPagamento(models.Model):
     centro_custo_codigo = models.CharField(max_length=30, blank=True)
     centro_custo_descricao = models.CharField(max_length=160, blank=True)
     forma_pagamento = models.CharField(max_length=255, blank=True)
+    invalidado_em = models.DateTimeField(
+        null=True, blank=True, editable=False, db_index=True,
+        help_text="A aprovação deste item deixou de valer depois da emissão do malote.",
+    )
+    motivo_invalidacao = models.CharField(max_length=300, blank=True, editable=False)
 
     class Meta:
         ordering = ("data_aprovacao", "id")

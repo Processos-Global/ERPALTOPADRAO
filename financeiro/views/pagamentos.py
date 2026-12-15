@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from compras.services.valores import formatar_moeda
 from core.validators import validar_documento_upload
 from financeiro.models import Pagamento, TituloPagar
 from financeiro.services.agenda import filtrar_titulos_base, periodo_vencimento, titulos_disponiveis_pagamento
@@ -19,21 +20,22 @@ from financeiro.services.permissoes import financeiro_acao_required, possui_acao
 
 
 ABAS_PAGAMENTOS = (
-    ("disponiveis", "Disponíveis"), ("programados", "Programados"), ("pacotes", "Pacotes"),
-    ("efetivados", "Efetivados"), ("estornos", "Estornos"),
+    ("efetivados", "Realizados"), ("disponiveis", "Aprovadas a pagar"), ("programados", "Programados"), ("estornos", "Estornos"),
 )
 
 
 class ConfirmacaoPagamentoForm(forms.Form):
     pago = forms.BooleanField(required=False, label="Confirmar pagamento integral")
-    data_pagamento = forms.DateField(required=False, label="Data efetiva", widget=forms.DateInput(attrs={"type": "date"}))
-    forma = forms.ChoiceField(required=False, choices=Pagamento.Forma.choices, label="Forma")
-    comprovante = forms.FileField(required=False, validators=[validar_documento_upload])
+    data_pagamento = forms.DateField(required=False, label="Data efetiva", widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date", "class": "fin-control"}))
+    forma = forms.ChoiceField(required=False, choices=Pagamento.Forma.choices, label="Forma", widget=forms.Select(attrs={"class": "fin-control"}))
+    comprovante = forms.FileField(
+        required=False, validators=[validar_documento_upload], widget=forms.ClearableFileInput(attrs={"class": "fin-control"}),
+    )
 
 
 class ProgramacaoPagamentoForm(forms.Form):
-    data_programada = forms.DateField(label="Data programada", widget=forms.DateInput(attrs={"type": "date"}))
-    motivo = forms.CharField(required=False, max_length=400, label="Motivo")
+    data_programada = forms.DateField(label="Data programada", widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date", "class": "fin-control"}))
+    motivo = forms.CharField(required=False, max_length=400, label="Motivo", widget=forms.TextInput(attrs={"class": "fin-control"}))
 
 
 def titulos_central_pagamentos(parametros, aba):
@@ -85,7 +87,7 @@ def pagamentos_lista(request):
     if aba == "pacotes":
         return redirect("financeiro:relatorios_pagamento")
     if aba not in dict(ABAS_PAGAMENTOS):
-        aba = "historico" if request.GET.get("mes") else "disponiveis"
+        aba = "historico" if request.GET.get("mes") else "efetivados"
     pode_pagar = possui_acao_financeiro(request.user, "PAGAR")
     if aba in {"disponiveis", "programados"}:
         titulos = titulos_central_pagamentos(request.GET, aba)
@@ -95,11 +97,12 @@ def pagamentos_lista(request):
         })
 
     qs, mes_filtro = recorte_pagamentos(request.GET, aba)
+    _, periodo_inicio, periodo_fim = periodo_vencimento(request.GET, timezone.localdate())
     total_pago = qs.filter(status=Pagamento.Status.EFETIVADO).aggregate(total=Sum("valor"))["total"] or 0
     page_obj = Paginator(qs, 30).get_page(request.GET.get("page"))
     return render(request, "financeiro/pagamentos.html", {
         "page_obj": page_obj,
-        "mes_filtro": mes_filtro,
+        "mes_filtro": mes_filtro, "periodo_inicio": periodo_inicio, "periodo_fim": periodo_fim,
         "total_pago": total_pago,
         "total_estornado": qs.aggregate(total=Sum("valor"))["total"] or 0 if aba == "estornos" else 0,
         "aba": aba, "abas_pagamentos": ABAS_PAGAMENTOS, "pode_pagar": pode_pagar,
@@ -136,12 +139,13 @@ def pagamento_novo(request, titulo_id):
                     comprovante=form.cleaned_data["comprovante"],
                     usuario=request.user,
                 )
-                messages.success(request, f"Pagamento de R$ {pagamento.valor:,.2f} marcado como pago.")
+                messages.success(request, f"Pagamento de {formatar_moeda(pagamento.valor)} marcado como pago.")
                 return redirect("financeiro:pagamentos")
             except ValidationError as exc:
                 form.add_error(None, "; ".join(exc.messages))
     else:
-        form = ConfirmacaoPagamentoForm(initial={"data_pagamento": timezone.localdate(), "forma": Pagamento.Forma.OUTRO})
+        forma = titulo.meio_pagamento if titulo.meio_pagamento in Pagamento.Forma.values else Pagamento.Forma.OUTRO
+        form = ConfirmacaoPagamentoForm(initial={"data_pagamento": timezone.localdate(), "forma": forma})
 
     return render(request, "financeiro/pagamento_form.html", {
         "form": form, "titulo": titulo, "form_programacao": ProgramacaoPagamentoForm(),
@@ -187,7 +191,7 @@ def pagamento_confirmar_direto(request, titulo_id):
 
     return JsonResponse({
         "ok": True,
-        "message": f"Pagamento de R$ {pagamento.valor:,.2f} confirmado com sucesso.",
+        "message": f"Pagamento de {formatar_moeda(pagamento.valor)} confirmado com sucesso.",
         "status": TituloPagar.Status.PAGO,
         "status_display": TituloPagar.Status.PAGO.label,
         "data_pagamento": pagamento.data_pagamento.strftime("%d/%m/%Y"),

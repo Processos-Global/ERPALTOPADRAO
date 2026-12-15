@@ -1,4 +1,3 @@
-from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -22,9 +21,10 @@ from financeiro.models import AnexoTituloPagar
 from financeiro.models import EnvioControleGlobal, PlanoFinanceiro, TituloPagar
 from financeiro.services.aprovacoes import (
     CicloAprovacaoDesatualizado, decidir_titulo, enviar_para_aprovacao, interpretar_ciclo,
-    previsao_aguarda_recebimento, titulo_tem_divergencia,
+    titulo_tem_divergencia,
 )
 from financeiro.services.agenda import _inteiro_positivo
+from financeiro.services.conferencia import envio_externo_ativo, exigir_sem_envio_externo
 from financeiro.services.permissoes import financeiro_acao_required, possui_acao_financeiro
 from financeiro.services.solicitacoes_avulsas import (
     SolicitacaoAvulsaDivergente, SolicitacaoAvulsaInvalida, registrar_solicitacao_avulsa,
@@ -32,6 +32,7 @@ from financeiro.services.solicitacoes_avulsas import (
 from financeiro.services.titulos import atualizar_titulo, bloquear_titulo, cancelar_titulo, reabrir_aprovacao
 from obras.models import Obra
 
+from .contexto_conta import CONSULTA_CONTA, contexto_da_conta
 
 
 def _salvar_anexos(titulos, arquivos, usuario):
@@ -236,34 +237,21 @@ def titulo_detalhe(request, pk):
 def _render_titulo_detalhe(request, pk, *, status=200, erro_decisao=""):
     titulo = get_object_or_404(
         TituloPagar.objects.select_related(
-            "fornecedor", "obra", "plano_financeiro__pai", "pedido__processo", "previsao_origem", "pagamento",
-            "recebimento__liberacao_financeira", "recebimento__usuario",
-        ).prefetch_related("aprovacoes__usuario", "historico__usuario", "materiais", "anexos", "pedido__anexos", "pedido__recebimentos"),
+            *CONSULTA_CONTA, "previsao_origem", "recebimento__liberacao_financeira", "recebimento__usuario",
+        ).prefetch_related("aprovacoes__usuario", "materiais"),
         pk=pk,
     )
     contexto_recebimento, liberacao = _contexto_recebimento(titulo)
-    aguarda_recebimento = previsao_aguarda_recebimento(titulo)
-    recebimentos = []
-    valor_documentado = Decimal("0")
-    if titulo.pedido_id and not titulo.recebimento_id:
-        recebimentos = list(titulo.pedido.recebimentos.all())
-        valor_documentado = sum((r.valor_total_nota or Decimal("0") for r in recebimentos), Decimal("0"))
-
-    anexos_pedido, notas_fiscais_pedido = _documentos_pedido(titulo)
-
+    em_analise = titulo.status in {TituloPagar.Status.AGUARDANDO_APROVACAO, TituloPagar.Status.APROVADO}
     return render(request, "financeiro/titulo_detalhe.html", {
-        "titulo": titulo,
-        "recebimentos": recebimentos,
-        "anexos_pedido": anexos_pedido,
-        "notas_fiscais_pedido": notas_fiscais_pedido,
-        "valor_documentado_pedido": valor_documentado,
+        **contexto_da_conta(titulo),
         "origem_recebimento": contexto_recebimento,
         "divergente": titulo_tem_divergencia(titulo, liberacao),
         "erro_decisao": erro_decisao,
-        "aguarda_recebimento": aguarda_recebimento,
-        "pode_reenviar": not aguarda_recebimento and titulo.status in {
-            TituloPagar.Status.PREVISTA, TituloPagar.Status.REJEITADO, TituloPagar.Status.CORRECAO_SOLICITADA,
+        "pode_reenviar": not titulo.exige_conferencia and titulo.status in {
+            TituloPagar.Status.PREVISTA, *TituloPagar.STATUS_DEVOLVIDOS,
         },
+        "pode_reabrir_conferencia": titulo.exige_conferencia and em_analise and not titulo.esta_pago,
         "pode_editar": possui_acao_financeiro(request.user, "EDITAR_TITULOS"),
         "pode_aprovar": possui_acao_financeiro(request.user, "APROVAR"),
         "pode_pagar": possui_acao_financeiro(request.user, "PAGAR"),
@@ -279,6 +267,12 @@ def titulo_editar(request, pk):
     )
     if titulo.esta_pago:
         messages.error(request, "Conta paga não pode ser editada. Estorne o pagamento primeiro.")
+        return redirect("financeiro:titulo_detalhe", pk=pk)
+    if titulo.exige_conferencia and titulo.em_conferencia:
+        # Contas de Compras têm uma única tela de edição: a conferência.
+        return redirect("financeiro:conferencia_detalhe", pk=pk)
+    if envio_externo_ativo(titulo):
+        messages.error(request, "Conta já enviada ao Controle Global. Cancele a solicitação naquele sistema antes de alterar a conta no ERP.")
         return redirect("financeiro:titulo_detalhe", pk=pk)
 
     if request.method == "POST":
@@ -325,14 +319,30 @@ def titulo_excluir_anexo(request, pk, anexo_pk):
         messages.error(request, "Conta paga não pode ter anexos excluídos. Estorne o pagamento primeiro.")
         return redirect("financeiro:titulo_detalhe", pk=pk)
 
+    try:
+        exigir_sem_envio_externo(titulo)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("financeiro:titulo_detalhe", pk=pk)
+
     anexo = get_object_or_404(AnexoTituloPagar, pk=anexo_pk, titulo=titulo)
     nome = anexo.nome_original or anexo.arquivo.name.rsplit("/", 1)[-1]
     arquivo = anexo.arquivo
     anexo.delete()
-    transaction.on_commit(lambda: _excluir_arquivo(arquivo))
+    if not _arquivo_em_uso(arquivo.name):
+        transaction.on_commit(lambda: _excluir_arquivo(arquivo))
     reabrir_aprovacao(titulo, usuario=request.user, motivo="Anexo da Conta a Pagar excluído.")
     messages.success(request, f"Anexo {nome} excluído.")
     return redirect("financeiro:titulo_editar", pk=pk)
+
+
+def _arquivo_em_uso(nome):
+    """O mesmo arquivo pode acompanhar parcelas relacionadas e a NF do recebimento."""
+    return (
+        AnexoTituloPagar.objects.filter(arquivo=nome).exists()
+        or TituloPagar.objects.filter(arquivo_documento=nome).exists()
+        or RecebimentoPedido.objects.filter(arquivo_nota_fiscal=nome).exists()
+    )
 
 
 @financeiro_acao_required("EDITAR_TITULOS")
@@ -348,13 +358,16 @@ def titulo_excluir_documento_legacy(request, pk):
         messages.info(request, "Esta conta não possui documento anterior para excluir.")
         return redirect("financeiro:titulo_editar", pk=pk)
 
+    try:
+        exigir_sem_envio_externo(titulo)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("financeiro:titulo_detalhe", pk=pk)
+
     arquivo = titulo.arquivo_documento
     titulo.arquivo_documento = ""
     titulo.save(update_fields=["arquivo_documento", "atualizado_em"])
-    if not (
-        RecebimentoPedido.objects.filter(arquivo_nota_fiscal=arquivo.name).exists()
-        or TituloPagar.objects.filter(arquivo_documento=arquivo.name).exists()
-    ):
+    if not _arquivo_em_uso(arquivo.name):
         transaction.on_commit(lambda: _excluir_arquivo(arquivo))
     reabrir_aprovacao(titulo, usuario=request.user, motivo="Documento anterior da Conta a Pagar excluído.")
     messages.success(request, "Documento anterior excluído.")
@@ -380,6 +393,8 @@ def titulo_enviar_aprovacao(request, pk):
             messages.success(request, "Conta aguardando aprovação.")
     except ValidationError as exc:
         messages.error(request, "; ".join(exc.messages))
+        if titulo.exige_conferencia and titulo.em_conferencia:
+            return redirect("financeiro:conferencia_detalhe", pk=pk)
     return redirect("financeiro:titulo_detalhe", pk=pk)
 
 
@@ -443,25 +458,7 @@ def titulo_configurar(request, pk):
         messages.error(request, str(exc))
         return redirect("financeiro:titulos")
 
-    # Na operação diária, salvar o vencimento já conclui a preparação da conta.
-    # Se todos os requisitos estiverem preenchidos, ela segue automaticamente
-    # para aprovação sem exigir um segundo botão/segunda etapa.
-    if titulo.status not in {
-        TituloPagar.Status.AGUARDANDO_APROVACAO,
-        TituloPagar.Status.APROVADO,
-        TituloPagar.Status.PAGO,
-        TituloPagar.Status.CANCELADO,
-    }:
-        try:
-            titulo = enviar_para_aprovacao(titulo, usuario=request.user)
-            if titulo.status == TituloPagar.Status.APROVADO:
-                messages.success(request, f"Conta {titulo.numero} atualizada.")
-            else:
-                messages.success(request, f"Conta {titulo.numero} atualizada e enviada para aprovação.")
-        except ValidationError as exc:
-            messages.warning(request, f"Conta {titulo.numero} salva, mas ainda não foi enviada: {'; '.join(exc.messages)}")
-    else:
-        messages.success(request, f"Conta {titulo.numero} atualizada.")
+    messages.success(request, f"Conta {titulo.numero} atualizada.")
     return redirect("financeiro:titulos")
 
 

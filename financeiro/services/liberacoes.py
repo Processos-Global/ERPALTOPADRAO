@@ -112,6 +112,12 @@ def autorizar_liberacao(liberacao, *, usuario):
         return liberacao.titulo
     if liberacao.status == LiberacaoFinanceiraPedido.Status.COMPENSADA:
         return None
+    if pedido.contas_geradas_em:
+        raise ValidationError("As contas deste pedido já foram geradas na emissão. A liberação é apenas histórica.")
+    if pedido.processo.fluxo_grande_fornecedor and TituloPagar.objects.filter(
+        origem=TituloPagar.Origem.GRANDE_FORNECEDOR, origem_detalhe=f"GF {pedido.processo.numero}",
+    ).exclude(status=TituloPagar.Status.CANCELADO).exists():
+        raise ValidationError("O cronograma contratual já possui contas para esta contratação. Concilie o Grande Fornecedor antes.")
     if liberacao.valor_esperado is not None:
         raise ValidationError("Trate a pendência da nota fiscal para encaminhar a solicitação à aprovação.")
     if liberacao.status != LiberacaoFinanceiraPedido.Status.PENDENTE:

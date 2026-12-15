@@ -37,3 +37,9 @@ EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
 LOGIN_URL = '/usuarios/login/'
 CONCRETAGEM_DRIVE_ENABLED = False
 CONCRETAGEM_DRIVE_SEGUNDO_PLANO = False
+
+# Nenhum teste alcança o Controle Global: cada caso liga a integração com URL e
+# segredo sintéticos e simula a resposta HTTP.
+CONTROLE_GLOBAL_URL = ""
+CONTROLE_GLOBAL_SEGREDO = ""
+CONTROLE_GLOBAL_TIMEOUT = 5

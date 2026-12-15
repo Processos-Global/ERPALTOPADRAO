@@ -1,0 +1,28 @@
+{% load financeiro_extras %}
+{% comment %}Composição comercial do pedido. Recebe pedidos e contratado.{% endcomment %}
+{% for item_pedido in pedidos %}
+  {% if pedidos|length > 1 %}<h3 class="fin-docs-grupo">{{ item_pedido.numero }} · {{ item_pedido.obra.nome }}</h3>{% endif %}
+  <div class="fin-table-wrap">
+    <table class="fin-table fin-table--compacta">
+      <thead><tr><th scope="col">Item contratado</th><th scope="col" class="fin-money">Quantidade</th><th scope="col" class="fin-money">Preço unitário</th><th scope="col" class="fin-money">Total</th></tr></thead>
+      <tbody>{% for item in item_pedido.itens.all %}<tr>
+        <td class="fin-main-cell"><strong>{{ item.descricao }}</strong>{% if item.especificacao %}<small>{{ item.especificacao }}</small>{% endif %}</td>
+        <td class="fin-money">{{ item.quantidade|floatformat:"-4" }} {{ item.unidade }}</td>
+        <td class="fin-money">{{ item.valor_unitario|preco_unitario }}</td>
+        <td class="fin-money">{{ item.valor_total|moeda_br }}</td>
+      </tr>{% empty %}<tr><td colspan="4" class="fin-empty">O pedido não possui itens detalhados.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="fin-section__body fin-composicao">
+    <dl class="fin-contas">
+      <div><dt>Subtotal dos itens</dt><dd>{{ item_pedido.subtotal|moeda_br }}</dd></div>
+      <div><dt>Descontos comerciais</dt><dd>− {{ item_pedido.descontos|moeda_br }}</dd></div>
+      <div><dt>Frete</dt><dd>+ {{ item_pedido.frete|moeda_br }}</dd></div>
+      <div class="is-total"><dt>Total contratado</dt><dd>{{ item_pedido.valor_total|moeda_br }}</dd></div>
+    </dl>
+    <dl class="fin-dados">
+      <div class="fin-dados__todo"><dt>Condição de pagamento contratada</dt><dd>{{ item_pedido.condicao_pagamento|default:"Não informada" }}</dd></div>
+      {% if item_pedido.observacoes %}<div class="fin-dados__todo"><dt>Observações do pedido</dt><dd class="fin-texto">{{ item_pedido.observacoes }}</dd></div>{% endif %}
+    </dl>
+  </div>
+{% endfor %}

@@ -1,0 +1,38 @@
+{% load financeiro_extras %}
+{% comment %}Documentos da conta, do pedido e das entregas. `editavel` libera as ações da conferência.{% endcomment %}
+{% if anexos or titulo.arquivo_documento %}
+  <h3 class="fin-docs-grupo">Vinculados a esta conta</h3>
+  <ul class="fin-docs">
+    {% if titulo.arquivo_documento %}
+      <li><div class="fin-docs__nome"><strong>Documento principal</strong><small>Registro anterior à lista de anexos</small></div>
+        <a class="fin-btn fin-btn--sm" data-documento="{{ titulo.arquivo_documento.name }}" href="{% url 'financeiro:baixar_documento_titulo' titulo.pk %}" target="_blank" rel="noopener">Visualizar</a></li>
+    {% endif %}
+    {% for anexo in anexos %}
+      <li><div class="fin-docs__nome"><strong>{{ anexo.nome_original|default:"Anexo" }}</strong><small>{{ anexo.get_tipo_display }} · {{ anexo.criado_em|date:"d/m/Y H:i" }}{% if anexo.enviado_por %} · {{ anexo.enviado_por|nome_usuario }}{% endif %}</small></div>
+        <a class="fin-btn fin-btn--sm" data-documento="{{ anexo.nome_original|default:anexo.arquivo.name }}" href="{% url 'financeiro:baixar_anexo_titulo' titulo.pk anexo.pk %}" target="_blank" rel="noopener">Visualizar</a>
+        {% if editavel %}<form method="post" action="{% url 'financeiro:titulo_excluir_anexo' titulo.pk anexo.pk %}">{% csrf_token %}<button class="fin-btn fin-btn--sm fin-btn--texto" data-confirmar="Remover {{ anexo.nome_original }} desta conta?">Remover</button></form>{% endif %}</li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="fin-muted">Nenhum documento vinculado a esta conta.</p>
+{% endif %}
+{% if notas_fiscais_pedido %}
+  <h3 class="fin-docs-grupo">Notas fiscais registradas em Compras</h3>
+  <ul class="fin-docs">
+    {% for nota in notas_fiscais_pedido %}
+      <li><div class="fin-docs__nome"><strong>NF {{ nota.numero_nota_fiscal|default:"sem número" }}{% if nota.valor_total_nota != None %} · {{ nota.valor_total_nota|moeda_br }}{% endif %}</strong><small>{{ nota.nome_arquivo_nota_fiscal }} · {{ nota.criado_em|date:"d/m/Y" }}</small></div>
+        <a class="fin-btn fin-btn--sm" data-documento="{{ nota.nome_arquivo_nota_fiscal }}" href="{% url 'financeiro:baixar_nota_fiscal_pedido_titulo' titulo.pk nota.pk %}" target="_blank" rel="noopener">Visualizar</a>
+        {% if nota.vinculada %}<span class="fin-badge fin-badge--success">Vinculada</span>
+        {% elif editavel %}<form method="post" action="{% url 'financeiro:conferencia_vincular_nota' titulo.pk nota.pk %}">{% csrf_token %}<button class="fin-btn fin-btn--sm" data-exige-salvo>Usar nesta conta</button></form>{% endif %}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
+{% if anexos_pedido %}
+  <h3 class="fin-docs-grupo">Anexos do pedido</h3>
+  <ul class="fin-docs">
+    {% for anexo in anexos_pedido %}
+      <li><div class="fin-docs__nome"><strong>{{ anexo.descricao|default:anexo.nome_arquivo }}</strong><small>{{ anexo.nome_arquivo }} · {{ anexo.criado_em|date:"d/m/Y" }}</small></div>
+        <a class="fin-btn fin-btn--sm" data-documento="{{ anexo.nome_arquivo }}" href="{% url 'financeiro:baixar_anexo_pedido_titulo' titulo.pk anexo.pk %}" target="_blank" rel="noopener">Visualizar</a></li>
+    {% endfor %}
+  </ul>
+{% endif %}

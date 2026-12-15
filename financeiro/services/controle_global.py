@@ -62,7 +62,11 @@ FORMA_DO_CG = {
 
 
 class ErroControleGlobal(Exception):
-    pass
+    """``incerto`` indica que o Controle Global pode ter recebido a conta."""
+
+    def __init__(self, mensagem="", *, incerto=False):
+        super().__init__(mensagem)
+        self.incerto = incerto
 
 
 # ---------------------------------------------------------------- assinatura
@@ -104,7 +108,9 @@ def _chamar(metodo, caminho, payload=None):
     try:
         resposta = requests.request(metodo, url, data=corpo or None, headers=cabecalhos, timeout=settings.CONTROLE_GLOBAL_TIMEOUT)
     except requests.RequestException as erro:
-        raise ErroControleGlobal(f"Controle Global indisponível: {erro.__class__.__name__}.") from erro
+        raise ErroControleGlobal(
+            f"Controle Global indisponível: {erro.__class__.__name__}.", incerto=not isinstance(erro, requests.ConnectTimeout),
+        ) from erro
     return resposta
 
 
@@ -165,6 +171,7 @@ def agendar_envio(titulo):
         return None
     envio, _ = EnvioControleGlobal.objects.get_or_create(titulo=titulo, defaults={"referencia": titulo.numero})
     if envio.situacao != EnvioControleGlobal.Situacao.ENVIADO:
+        EnvioControleGlobal.objects.filter(pk=envio.pk).update(situacao=EnvioControleGlobal.Situacao.PENDENTE)
         transaction.on_commit(lambda pk=titulo.pk: enviar_titulo(pk))
     return envio
 
@@ -173,26 +180,33 @@ def enviar_titulo(titulo_id):
     """Envia (ou reenvia) a conta ao Controle Global. Nunca levanta exceção."""
     if not integracao_ativa():
         return None
-    titulo = TituloPagar.objects.select_related("fornecedor", "obra", "plano_financeiro", "criado_por").get(pk=titulo_id)
-    envio, _ = EnvioControleGlobal.objects.get_or_create(titulo=titulo, defaults={"referencia": titulo.numero})
-    if envio.situacao == EnvioControleGlobal.Situacao.ENVIADO:
-        return envio
-    if titulo.status not in {TituloPagar.Status.APROVADO, TituloPagar.Status.PAGO}:
-        _registrar_falha(envio, "A conta não está mais aprovada; envio suspenso.")
+    with transaction.atomic():
+        # PENDENTE trava a conta: nada pode mudá-la entre a leitura dos dados e a resposta.
+        TituloPagar.objects.select_for_update().get(pk=titulo_id)
+        titulo = TituloPagar.objects.select_related("fornecedor", "obra", "plano_financeiro", "criado_por").get(pk=titulo_id)
+        envio, _ = EnvioControleGlobal.objects.get_or_create(titulo=titulo, defaults={"referencia": titulo.numero})
+        if envio.situacao == EnvioControleGlobal.Situacao.ENVIADO:
+            return envio
+        aprovada = titulo.status in {TituloPagar.Status.APROVADO, TituloPagar.Status.PAGO}
+        if aprovada:
+            EnvioControleGlobal.objects.filter(pk=envio.pk).update(situacao=EnvioControleGlobal.Situacao.PENDENTE)
+    if not aprovada:
+        _registrar_falha(envio, "A conta não está mais aprovada; envio suspenso.", incerto=envio.resultado_incerto)
         return envio
     try:
         resposta = _chamar("POST", CAMINHO_API_CG, montar_payload(titulo))
         if resposta.status_code not in (200, 201):
-            raise ErroControleGlobal(_mensagem_erro(resposta))
+            raise ErroControleGlobal(_mensagem_erro(resposta), incerto=not 400 <= resposta.status_code < 500)
         dados = resposta.json()
     except (ErroControleGlobal, ValueError) as erro:
-        _registrar_falha(envio, str(erro) or "Resposta inválida do Controle Global.")
+        # Aceite com corpo ilegível também é incerto: a conta provavelmente foi criada lá.
+        _registrar_falha(envio, str(erro) or "Resposta inválida do Controle Global.", incerto=getattr(erro, "incerto", True))
         return envio
 
     agora = timezone.now()
     EnvioControleGlobal.objects.filter(pk=envio.pk).update(
         situacao=EnvioControleGlobal.Situacao.ENVIADO, tentativas=envio.tentativas + 1,
-        ultimo_erro="", ultima_tentativa_em=agora, enviado_em=agora, atualizado_em=agora,
+        ultimo_erro="", resultado_incerto=False, ultima_tentativa_em=agora, enviado_em=agora, atualizado_em=agora,
     )
     registrar_evento(titulo, "CONTROLE_GLOBAL_ENVIADO",
                      f"Enviada ao Controle Global ({dados.get('solicitacao') or '—'} · {dados.get('titulo') or '—'}).",
@@ -204,12 +218,28 @@ def enviar_titulo(titulo_id):
     return EnvioControleGlobal.objects.get(pk=envio.pk)
 
 
-def _registrar_falha(envio, mensagem):
+def tratar_envio_pendente(envio):
+    """Reenvia a conta aprovada. Se ela deixou a aprovação com envio incerto, apenas consulta o Controle Global."""
+    aprovada = envio.titulo.status in {TituloPagar.Status.APROVADO, TituloPagar.Status.PAGO}
+    if aprovada or not envio.resultado_incerto or not integracao_ativa():
+        return enviar_titulo(envio.titulo_id)
+    try:
+        resposta = _chamar("GET", f"{CAMINHO_API_CG}{quote(envio.referencia, safe='')}/")
+        if resposta.status_code == 200:
+            return aplicar_estado(resposta.json())
+        if resposta.status_code == 404:
+            _registrar_falha(envio, "A conta não consta no Controle Global e não está mais aprovada; envio suspenso.")
+    except (ErroControleGlobal, ValueError) as erro:
+        logger.warning("Envio incerto não esclarecido para %s: %s", envio.referencia, erro)
+    return EnvioControleGlobal.objects.get(pk=envio.pk)
+
+
+def _registrar_falha(envio, mensagem, *, incerto=False):
     agora = timezone.now()
     primeira_falha = envio.situacao != EnvioControleGlobal.Situacao.ERRO
     EnvioControleGlobal.objects.filter(pk=envio.pk).update(
         situacao=EnvioControleGlobal.Situacao.ERRO, tentativas=envio.tentativas + 1,
-        ultimo_erro=mensagem[:1000], ultima_tentativa_em=agora, atualizado_em=agora,
+        ultimo_erro=mensagem[:1000], resultado_incerto=incerto, ultima_tentativa_em=agora, atualizado_em=agora,
     )
     if primeira_falha:
         registrar_evento(envio.titulo, "CONTROLE_GLOBAL_ERRO", f"Falha ao enviar ao Controle Global: {mensagem}"[:500])

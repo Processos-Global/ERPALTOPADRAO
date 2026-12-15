@@ -31,7 +31,7 @@ def pedidos_comprometidos(*, obra_id=None, fornecedor_id=None, busca="", status=
         .order_by().values("pedido_id")
         .annotate(
             valor=Sum("valor_total_nota"),
-            frete=Sum("valor_frete_nota", filter=Q(liberacao_financeira__status__in=[
+            frete=Sum("valor_frete_nota", filter=Q(liberacao_financeira__isnull=True) | Q(liberacao_financeira__status__in=[
                 LiberacaoFinanceiraPedido.Status.PENDENTE,
                 LiberacaoFinanceiraPedido.Status.AUTORIZADA,
                 LiberacaoFinanceiraPedido.Status.COMPENSADA,
@@ -58,8 +58,8 @@ def pedidos_comprometidos(*, obra_id=None, fornecedor_id=None, busca="", status=
     titulos_ativos = titulos.exclude(status=TituloPagar.Status.CANCELADO).values("pedido_id").annotate(
         valor=Sum(valor_liquido),
     )
-    aguardando = titulos.filter(
-        recebimento__isnull=False, status=TituloPagar.Status.AGUARDANDO_APROVACAO,
+    a_decidir = titulos.filter(
+        TituloPagar.filtro_em_conferencia() | Q(status=TituloPagar.Status.AGUARDANDO_APROVACAO),
     ).values("pedido_id").annotate(valor=Sum(valor_liquido))
     aprovado_a_pagar = titulos_disponiveis_pagamento(titulos).values("pedido_id").annotate(valor=Sum(saldo_titulo_sql()))
     # O cancelamento integral em Compras preserva pedido, recebimentos e títulos.
@@ -84,7 +84,7 @@ def pedidos_comprometidos(*, obra_id=None, fornecedor_id=None, busca="", status=
             liberado_financeiramente=Coalesce(Subquery(liberacoes.values("valor")[:1], output_field=MOEDA), ZERO),
             tem_registros_financeiros=Exists(registros_financeiros),
             obrigacao_em_titulos=Coalesce(Subquery(titulos_ativos.values("valor")[:1], output_field=MOEDA), ZERO),
-            recebido_aguardando_aprovacao=Coalesce(Subquery(aguardando.values("valor")[:1], output_field=MOEDA), ZERO),
+            em_conferencia_ou_aprovacao=Coalesce(Subquery(a_decidir.values("valor")[:1], output_field=MOEDA), ZERO),
             aprovado_a_pagar=Coalesce(Subquery(aprovado_a_pagar.values("valor")[:1], output_field=MOEDA), ZERO),
         )
         .alias(recebido_com_frete=F("recebido_identificado") + F("frete_documentado"))
@@ -144,7 +144,7 @@ def totais_pedidos(qs):
         "saldo_financeiro", "saldo_cancelado", "excedente_pago",
         "saldo_cancelamento_pendente",
         "pago_sem_recebimento", "liberado_sem_recebimento",
-        "liberado_financeiramente", "recebido_aguardando_aprovacao", "aprovado_a_pagar",
+        "liberado_financeiramente", "em_conferencia_ou_aprovacao", "aprovado_a_pagar",
     )
     totais = {campo if campo != "valor_total" else "contratado": Decimal("0") for campo in monetarios}
     totais["itens_recebidos_sem_valor"] = 0

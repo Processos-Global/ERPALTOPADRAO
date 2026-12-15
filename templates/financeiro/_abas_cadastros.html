@@ -1,0 +1,4 @@
+<nav class="fin-abas" aria-label="Cadastros financeiros">
+  <a href="{% url 'financeiro:plano_financeiro' %}" {% if 'plano' in request.resolver_match.url_name %}aria-current="page"{% endif %}>Classes e apropriações</a>
+  <a href="{% url 'financeiro:despesas_recorrentes' %}" {% if 'despesa' in request.resolver_match.url_name %}aria-current="page"{% endif %}>Despesas recorrentes</a>
+</nav>

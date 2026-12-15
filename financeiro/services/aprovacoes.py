@@ -2,11 +2,11 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.urls import reverse
 
-from compras.models import ParcelaPrevistaPedido
-from financeiro.models import AprovacaoTituloFinanceiro, LiberacaoFinanceiraPedido, TituloPagar
-from financeiro.services.agenda import _inteiro_positivo
+from financeiro.models import AprovacaoTituloFinanceiro, TituloPagar
 from financeiro.services.auditoria import registrar_evento
+from financeiro.services.conferencia import SEM_BENEFICIARIO, pendencias_obrigatorias
 from financeiro.services.notificacoes import notificar_aprovadores
+from financeiro.services.obrigacoes import exigir_fonte_unica
 from financeiro.services.permissoes import possui_acao_financeiro
 from financeiro.services.titulos import bloquear_titulo
 from usuarios.models import TipoNotificacao
@@ -31,37 +31,12 @@ def titulo_tem_divergencia(titulo, liberacao):
     )
 
 
-def previsao_aguarda_recebimento(titulo):
-    if (
-        titulo.status != TituloPagar.Status.PREVISTA
-        or titulo.origem != TituloPagar.Origem.COMPRA
-        or titulo.recebimento_id
+def validar_origem_para_aprovacao(titulo):
+    """Confere a coerência dos vínculos. Entrega e documento fiscal não são condição."""
+    if titulo.recebimento_id and (
+        titulo.recebimento.pedido_id != titulo.pedido_id or titulo.pedido.obra_id != titulo.obra_id
     ):
-        return False
-    prefixo, _, referencia = (titulo.referencia_externa or "").partition(":")
-    if prefixo not in {"COMPRA_PEDIDO", "COMPRA_PARCELA"}:
-        return False
-    if titulo.pedido_id and titulo.pedido.processo.fluxo_grande_fornecedor:
-        return False
-    if prefixo == "COMPRA_PARCELA" and titulo.pedido_id:
-        gatilho = ParcelaPrevistaPedido.Gatilho
-        return not titulo.pedido.parcelas_previstas.filter(
-            pk=_inteiro_positivo(referencia),
-            evento_gatilho__in=(gatilho.ASSINATURA, gatilho.FABRICACAO, gatilho.INSTALACAO),
-        ).exists()
-    return True
-
-
-def validar_origem_para_aprovacao(titulo, liberacao):
-    if not titulo.recebimento_id:
-        return
-    if titulo.recebimento.pedido_id != titulo.pedido_id or titulo.pedido.obra_id != titulo.obra_id:
         raise ValidationError("O recebimento, o pedido e a obra da conta não correspondem.")
-    if liberacao and liberacao.valor_esperado is not None:
-        if liberacao.status != LiberacaoFinanceiraPedido.Status.AUTORIZADA:
-            raise ValidationError("Conclua a conferência fiscal do recebimento antes de encaminhar a conta.")
-        if not titulo.vencimento or not titulo.plano_financeiro_id:
-            raise ValidationError("Defina o vencimento e a apropriação antes da aprovação.")
 
 
 def _notificar_solicitante(titulo, evento, descricao):
@@ -83,22 +58,27 @@ def _notificar_solicitante(titulo, evento, descricao):
 
 @transaction.atomic
 def enviar_para_aprovacao(titulo, *, usuario):
-    titulo, liberacao = bloquear_titulo(titulo)
+    """Ação explícita de quem conferiu a conta. Nenhum salvamento chega aqui sozinho."""
+    titulo, _ = bloquear_titulo(titulo)
     if titulo.status in {TituloPagar.Status.AGUARDANDO_APROVACAO, TituloPagar.Status.APROVADO}:
         return titulo
-    if previsao_aguarda_recebimento(titulo):
-        raise ValidationError("Aguarde o recebimento de Compras para encaminhar a solicitação financeira.")
-    validar_origem_para_aprovacao(titulo, liberacao)
+    if titulo.esta_pago or titulo.status == TituloPagar.Status.CANCELADO:
+        raise ValidationError("Esta Conta a Pagar não pode ser enviada para aprovação.")
+    validar_origem_para_aprovacao(titulo)
     if not titulo.vencimento:
         raise ValidationError("Informe o vencimento antes de enviar para aprovação.")
     if not (titulo.especificacao_pagamento or "").strip():
         raise ValidationError("Informe o que está sendo pago antes de enviar para aprovação.")
     if not titulo.plano_financeiro_id:
         raise ValidationError("Defina a apropriação financeira antes de enviar para aprovação.")
-    if not titulo.beneficiario_exibicao or titulo.beneficiario_exibicao == "Beneficiário não definido":
+    if not titulo.beneficiario_exibicao or titulo.beneficiario_exibicao == SEM_BENEFICIARIO:
         raise ValidationError("Defina o beneficiário antes de enviar para aprovação.")
-    if titulo.esta_pago or titulo.status == TituloPagar.Status.CANCELADO:
-        raise ValidationError("Esta Conta a Pagar não pode ser enviada para aprovação.")
+    if titulo.exige_conferencia:
+        if not titulo.conferencia_concluida:
+            raise ValidationError("Finalize a conferência da conta antes de enviar para aprovação.")
+        if pendencias := pendencias_obrigatorias(titulo):
+            raise ValidationError(pendencias)
+        exigir_fonte_unica(titulo)
 
     titulo.ciclo_aprovacao += 1
     titulo.status = TituloPagar.Status.AGUARDANDO_APROVACAO
@@ -129,13 +109,18 @@ def decidir_titulo(titulo, *, usuario, decisao, ciclo_esperado, observacao="", c
         raise ValidationError("A justificativa deve ter no máximo 500 caracteres.")
     divergente = titulo_tem_divergencia(titulo, liberacao)
     if decisao == AprovacaoTituloFinanceiro.Decisao.APROVADO:
-        validar_origem_para_aprovacao(titulo, liberacao)
+        validar_origem_para_aprovacao(titulo)
         if divergente and em_lote:
             raise ValidationError("A divergência requer análise individual.")
         if divergente and (not ciencia_divergencia or not observacao):
             raise ValidationError("Confirme a ciência da divergência e informe uma justificativa para aprovar.")
+        # A forma aprovada segue para o Controle Global e para o malote, que não a alteram.
+        if not titulo.meio_pagamento:
+            raise ValidationError("A conta está sem forma de pagamento. Solicite a correção antes de aprovar.")
     if decisao == AprovacaoTituloFinanceiro.Decisao.CORRECAO_SOLICITADA and not observacao:
         raise ValidationError("Informe o que precisa ser corrigido.")
+    if decisao == AprovacaoTituloFinanceiro.Decisao.REJEITADO and not observacao:
+        raise ValidationError("Informe o motivo da reprovação.")
 
     AprovacaoTituloFinanceiro.objects.create(
         titulo=titulo,
@@ -148,7 +133,7 @@ def decidir_titulo(titulo, *, usuario, decisao, ciclo_esperado, observacao="", c
     if decisao == AprovacaoTituloFinanceiro.Decisao.REJEITADO:
         titulo.status = TituloPagar.Status.REJEITADO
         evento = "REJEITADO"
-        descricao = observacao or "Conta a Pagar reprovada."
+        descricao = observacao
     elif decisao == AprovacaoTituloFinanceiro.Decisao.CORRECAO_SOLICITADA:
         titulo.status = TituloPagar.Status.CORRECAO_SOLICITADA
         evento = "CORRECAO_SOLICITADA"
@@ -158,7 +143,11 @@ def decidir_titulo(titulo, *, usuario, decisao, ciclo_esperado, observacao="", c
         evento = "APROVADO"
         descricao = observacao or "Conta a Pagar aprovada."
 
-    titulo.save(update_fields=["status", "atualizado_em"])
+    if evento != "APROVADO":
+        # A conta devolvida precisa de nova conferência; documentos e decisões permanecem.
+        titulo.conferencia = TituloPagar.Conferencia.NAO_CONFERIDO
+        titulo.conferido_em = titulo.conferido_por = None
+    titulo.save(update_fields=["status", "conferencia", "conferido_em", "conferido_por", "atualizado_em"])
     registrar_evento(titulo, evento, descricao, usuario, {
         "ciclo": titulo.ciclo_aprovacao,
         "ciencia_divergencia": bool(divergente and ciencia_divergencia and evento == "APROVADO"),

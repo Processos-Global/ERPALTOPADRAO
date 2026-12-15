@@ -57,6 +57,10 @@ class TituloPagar(models.Model):
         CORRECAO_SOLICITADA = "CORRECAO_SOLICITADA", "Correção solicitada"
         CANCELADO = "CANCELADO", "Cancelado"
 
+    # Origens cujo título nasce na emissão do pedido e passa por conferência.
+    ORIGENS_COM_CONFERENCIA = (Origem.COMPRA, Origem.GRANDE_FORNECEDOR)
+    STATUS_DEVOLVIDOS = (Status.REJEITADO, Status.CORRECAO_SOLICITADA)
+
     class Conferencia(models.TextChoices):
         NAO_CONFERIDO = "NAO_CONFERIDO", "Não conferido"
         CONFERIDO = "CONFERIDO", "Conferido"
@@ -181,6 +185,20 @@ class TituloPagar(models.Model):
     outros_acrescimos = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0"))
     observacao = models.TextField(blank=True)
     ciclo_aprovacao = models.PositiveIntegerField(default=0)
+    valor_contratado = models.DecimalField(
+        max_digits=18, decimal_places=2, null=True, blank=True, editable=False,
+        help_text="Valor comercial da parcela em Compras. Ajustes financeiros ficam em valor_original.",
+    )
+    dados_origem = models.JSONField(
+        default=dict, blank=True, editable=False,
+        help_text="Última versão comercial sincronizada e pendências abertas pela origem.",
+    )
+    conferido_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, editable=False, on_delete=models.SET_NULL,
+        related_name="titulos_financeiros_conferidos",
+    )
+    conferido_em = models.DateTimeField(null=True, blank=True, editable=False)
+    justificativa_conferencia = models.CharField(max_length=500, blank=True, editable=False)
     criado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -210,6 +228,48 @@ class TituloPagar(models.Model):
 
     def __str__(self):
         return f"{self.numero} · {self.descricao}"
+
+    @classmethod
+    def filtro_em_conferencia(cls, prefixo=""):
+        """PREVISTA só significa conferência nas contas geradas por Compras."""
+        return models.Q(**{f"{prefixo}status__in": cls.STATUS_DEVOLVIDOS}) | models.Q(**{
+            f"{prefixo}status": cls.Status.PREVISTA, f"{prefixo}origem__in": cls.ORIGENS_COM_CONFERENCIA,
+        })
+
+    @property
+    def exige_conferencia(self):
+        return self.origem in self.ORIGENS_COM_CONFERENCIA
+
+    @property
+    def em_conferencia(self):
+        return self.status in self.STATUS_DEVOLVIDOS or (
+            self.status == self.Status.PREVISTA and self.exige_conferencia
+        )
+
+    @property
+    def conferencia_concluida(self):
+        return self.conferido_em is not None
+
+    def get_status_display(self):
+        """Rótulo do fluxo visível; o valor interno é preservado para o histórico."""
+        if self.status == self.Status.REJEITADO:
+            return "Em conferência · reprovada"
+        if self.status == self.Status.CORRECAO_SOLICITADA:
+            return "Em conferência · correção solicitada"
+        if self.em_conferencia:
+            return "Em conferência"
+        return self.Status(self.status).label if self.status in self.Status.values else self.status
+
+    @property
+    def ajuste_financeiro(self):
+        """Diferença entre o valor financeiro da parcela e o contratado em Compras."""
+        if self.valor_contratado is None:
+            return Decimal("0")
+        return self.valor_liquido - self.valor_contratado
+
+    @property
+    def pendencias_origem(self):
+        return list((self.dados_origem or {}).get("pendencias") or [])
 
     @property
     def acrescimos(self):
@@ -326,7 +386,17 @@ class AprovacaoTituloFinanceiro(models.Model):
 
 
 class AnexoTituloPagar(models.Model):
-    """Documento adicional vinculado a uma Conta a Pagar."""
+    """Documento adicional vinculado a uma Conta a Pagar.
+
+    Parcelas do mesmo pedido podem apontar para o mesmo arquivo privado; cada
+    conta mantém o próprio registro de vínculo.
+    """
+
+    class Tipo(models.TextChoices):
+        NOTA_FISCAL = "NOTA_FISCAL", "Nota fiscal"
+        BOLETO = "BOLETO", "Boleto"
+        XML = "XML", "XML"
+        OUTRO = "OUTRO", "Documento complementar"
 
     titulo = models.ForeignKey(
         TituloPagar,
@@ -339,6 +409,7 @@ class AnexoTituloPagar(models.Model):
         upload_to="financeiro/documentos_adicionais/%Y/%m/",
     )
     nome_original = models.CharField(max_length=255, blank=True)
+    tipo = models.CharField(max_length=20, choices=Tipo.choices, default=Tipo.OUTRO)
     enviado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

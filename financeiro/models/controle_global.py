@@ -29,6 +29,9 @@ class EnvioControleGlobal(models.Model):
     situacao = models.CharField(max_length=10, choices=Situacao.choices, default=Situacao.PENDENTE, db_index=True)
     tentativas = models.PositiveIntegerField(default=0)
     ultimo_erro = models.TextField(blank=True)
+    resultado_incerto = models.BooleanField(
+        default=False, help_text="A última tentativa não teve resposta conclusiva: a conta pode existir no Controle Global.",
+    )
     ultima_tentativa_em = models.DateTimeField(null=True, blank=True)
     enviado_em = models.DateTimeField(null=True, blank=True)
 

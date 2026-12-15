@@ -30,6 +30,7 @@
                 <div class="saari-submenu" id="nav-{{ group.key }}" {% if not group.active %}inert{% endif %}>
                     <div class="saari-submenu__links">
                         {% for entry in group.children %}
+                            {% if entry.apoio %}{% ifchanged entry.apoio %}<span class="saari-submenu__label">Consultas e cadastros</span>{% endifchanged %}{% endif %}
                             <a class="sidebar-sublink{% if entry.route == erp_nav_branch.route %} sidebar-sublink--active{% endif %}"
                                href="{{ entry.url }}" aria-label="{{ entry.label }}" data-nav-link="{{ entry.route }}"
                                data-search-terms="{{ entry.terms }}" {% if entry.current %}aria-current="page"{% endif %}>

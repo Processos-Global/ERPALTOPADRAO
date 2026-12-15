@@ -10,8 +10,9 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from cadastros.models import Fornecedor
-from compras.models import ParcelaPrevistaPedido, PedidoCompra, ProcessoCompra, RecebimentoPedido
+from compras.models import PedidoCompra, ProcessoCompra, RecebimentoPedido
 from financeiro.models import LiberacaoFinanceiraPedido, PlanoFinanceiro, TituloPagar
+from financeiro.services.conferencia import finalizar_conferencia
 from financeiro.services.titulos import atualizar_titulo, cancelar_titulo
 from obras.models import Obra
 from pos_obra.models import Cliente
@@ -48,6 +49,7 @@ class CentralAprovacoesTests(TestCase):
             "descricao": "Aquisição sintética", "especificacao_pagamento": "Descrição para análise",
             "valor_original": Decimal("110.00"), "status": TituloPagar.Status.AGUARDANDO_APROVACAO,
             "vencimento": date(2027, 1, 4), "criado_por": self.solicitante, "ciclo_aprovacao": 1,
+            "meio_pagamento": "BOLETO",
         }
         return TituloPagar.objects.create(numero=numero, **(dados | ajustes))
 
@@ -67,7 +69,9 @@ class CentralAprovacoesTests(TestCase):
             status=TituloPagar.Status.PREVISTA, vencimento=None, ciclo_aprovacao=0,
         )
         url = reverse("financeiro:aprovacoes")
-        self.assertCountEqual(self.client.get(url).context["titulos"], [manual, compra, prevista])
+        # A fila só reúne o que foi enviado; a conta em conferência aparece apenas quando filtrada.
+        self.assertCountEqual(self.client.get(url).context["titulos"], [manual, compra])
+        self.assertEqual(list(self.client.get(url, {"status": "CONFERENCIA"}).context["titulos"]), [prevista])
         filtros = {"origem": "COMPRA", "obra": self.obra.pk, "status": "AGUARDANDO_APROVACAO"}
         self.assertEqual(list(self.client.get(url, filtros).context["titulos"]), [compra])
         aprovada = self.titulo("FIN-APROVADA", status=TituloPagar.Status.APROVADO)
@@ -134,26 +138,22 @@ class CentralAprovacoesTests(TestCase):
         }).status_code, 403)
         self.assertFalse(titulo.aprovacoes.exists())
 
-    def test_previsao_de_compra_normal_nao_avanca_antes_do_recebimento(self):
-        comum = self.titulo(
-            "FIN-PREVISAO-NORMAL", status=TituloPagar.Status.PREVISTA, ciclo_aprovacao=0,
+    def test_conta_de_compra_so_avanca_depois_da_conferencia_sem_depender_de_recebimento(self):
+        conta = self.titulo(
+            "FIN-CONFERIR", status=TituloPagar.Status.PREVISTA, ciclo_aprovacao=0, meio_pagamento="BOLETO",
             origem=TituloPagar.Origem.COMPRA, pedido=self.pedido, referencia_externa=f"COMPRA_PEDIDO:{self.pedido.pk}",
         )
-        marco = ParcelaPrevistaPedido.objects.create(
-            pedido=self.pedido, ordem=1, evento_gatilho=ParcelaPrevistaPedido.Gatilho.ASSINATURA,
-        )
-        contratual = self.titulo(
-            "FIN-MARCO", status=TituloPagar.Status.PREVISTA, ciclo_aprovacao=0,
-            origem=TituloPagar.Origem.COMPRA, pedido=self.pedido, referencia_externa=f"COMPRA_PARCELA:{marco.pk}",
-        )
-        resposta = self.client.post(reverse("financeiro:titulo_enviar_aprovacao", args=[comum.pk]), follow=True)
-        self.assertContains(resposta, "Aguarde o recebimento")
-        comum.refresh_from_db()
-        self.assertEqual(comum.status, TituloPagar.Status.PREVISTA)
-        self.assertEqual(comum.ciclo_aprovacao, 0)
-        self.client.post(reverse("financeiro:titulo_enviar_aprovacao", args=[contratual.pk]))
-        contratual.refresh_from_db()
-        self.assertEqual(contratual.status, TituloPagar.Status.AGUARDANDO_APROVACAO)
+        enviar = reverse("financeiro:titulo_enviar_aprovacao", args=[conta.pk])
+        resposta = self.client.post(enviar, follow=True)
+        self.assertContains(resposta, "Finalize a conferência")
+        conta.refresh_from_db()
+        self.assertEqual((conta.status, conta.ciclo_aprovacao), (TituloPagar.Status.PREVISTA, 0))
+        finalizar_conferencia(conta, usuario=self.aprovador, justificativa="Documento fiscal chega com a entrega.")
+        conta.refresh_from_db()
+        self.assertEqual(conta.status, TituloPagar.Status.PREVISTA)
+        self.client.post(enviar)
+        conta.refresh_from_db()
+        self.assertEqual((conta.status, conta.ciclo_aprovacao), (TituloPagar.Status.AGUARDANDO_APROVACAO, 1))
 
     def test_divergencia_comercial_filtra_exportacao_e_bloqueia_aprovacao_sem_ciencia(self):
         titulo = self.titulo(
@@ -183,8 +183,11 @@ class CentralAprovacoesTests(TestCase):
         self.assertFalse(titulo.aprovacoes.exists())
         liberacao.status = LiberacaoFinanceiraPedido.Status.DIVERGENTE
         liberacao.save(update_fields=["status"])
-        self.decidir(titulo, observacao="Aprovado após análise.", ciencia_divergencia="1")
+        self.decidir(titulo, ciencia_divergencia="1")
         self.assertFalse(titulo.aprovacoes.exists())
+        # A situação da liberação histórica não condiciona a decisão consciente de quem aprova.
+        self.decidir(titulo, observacao="Aprovado após análise.", ciencia_divergencia="1")
+        self.assertEqual(titulo.aprovacoes.get().observacao, "Aprovado após análise.")
 
     def test_cancelamento_de_parcela_preserva_as_irmas_e_saldo_da_liberacao(self):
         liberacao = LiberacaoFinanceiraPedido.objects.create(

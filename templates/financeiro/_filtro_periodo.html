@@ -1,5 +1,5 @@
-<label class="fin-filter-field" for="fin-periodo">Vencimento
-  <select class="fin-control" name="periodo" id="fin-periodo">
+<label class="fin-filter-field" for="fin-periodo">{{ rotulo_periodo|default:"Vencimento" }}
+  <select class="fin-control" name="periodo" id="fin-periodo" data-periodo>
     {% for valor, rotulo in periodos %}<option value="{{ valor }}" {% if periodo == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
   </select>
 </label>
@@ -12,6 +12,6 @@
 <label class="fin-filter-field" data-periodo-campo="intervalo" {% if periodo != 'intervalo' %}hidden{% endif %}>Até
   <input class="fin-control" type="date" name="fim" value="{{ filtros.fim }}" {% if periodo != 'intervalo' %}disabled{% endif %}>
 </label>
-<label class="fin-filter-field" data-periodo-campo="mes" {% if periodo != 'mes' %}hidden{% endif %}>Mês de vencimento
+<label class="fin-filter-field" data-periodo-campo="mes" {% if periodo != 'mes' %}hidden{% endif %}>Mês
   <input class="fin-control" type="month" name="mes" value="{{ mes_entrada }}" {% if periodo != 'mes' %}disabled{% endif %}>
 </label>

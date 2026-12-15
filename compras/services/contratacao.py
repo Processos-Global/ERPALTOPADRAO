@@ -2,7 +2,9 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from compras.models import ContratacaoCompra, PedidoCompra, ProcessoCompra
+from financeiro.services.integracoes import adiar_sinais_financeiros_pedido, sincronizar_contas_pedido
 from .auditoria import registrar_evento
+from .pedidos import sincronizar_parcelas_previstas_condicao
 
 
 @transaction.atomic
@@ -66,7 +68,12 @@ def formalizar_fornecedor(
             pedido.local_entrega = local_entrega
             campos.append("local_entrega")
         if campos:
-            pedido.save(update_fields=[*set(campos), "atualizado_em"])
+            with adiar_sinais_financeiros_pedido():
+                pedido.save(update_fields=[*set(campos), "atualizado_em"])
+            if pedido.contas_geradas_em:
+                if "condicao_pagamento" in campos and not processo.fluxo_grande_fornecedor:
+                    sincronizar_parcelas_previstas_condicao(pedido)
+                sincronizar_contas_pedido(pedido, usuario=usuario)
 
     registrar_evento(
         processo,

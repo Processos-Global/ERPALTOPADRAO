@@ -16,7 +16,7 @@
     </div>
     {% if envio_cg.ultimo_erro %}<p class="fin-note" role="alert">{{ envio_cg.ultimo_erro }}</p>{% endif %}
     {% if pode_editar %}
-      <form method="post" action="{% url 'financeiro:titulo_reenviar_controle_global' titulo.pk %}" style="margin-top:12px">{% csrf_token %}
+      <form method="post" action="{% url 'financeiro:titulo_reenviar_controle_global' titulo.pk %}">{% csrf_token %}
         <button class="fin-btn fin-btn--block">{% if envio_cg.situacao == 'ENVIADO' %}Atualizar status{% else %}Reenviar ao Controle Global{% endif %}</button>
       </form>
     {% endif %}

@@ -54,8 +54,16 @@ class DadosRecebimentos:
             **extras,
         )
 
+    def receber_e_solicitar(self, *args, **extras):
+        """Pedido anterior ao fluxo direto: a solicitação depende de ação explícita."""
+        recebimento = self.receber(*args, **extras)
+        registrar_solicitacao_recebimento(recebimento, usuario=self.usuario)
+        return recebimento
+
 
 class SolicitacoesRecebimentosTests(DadosRecebimentos, TestCase):
+    """Tratamento explícito dos pedidos anteriores à geração de contas na emissão."""
+
     @classmethod
     def setUpTestData(cls):
         cls.criar_dados()
@@ -65,16 +73,30 @@ class SolicitacoesRecebimentosTests(DadosRecebimentos, TestCase):
         compromisso = pedidos_comprometidos().get(pk=self.pedido.pk)
         self.assertEqual(compromisso.valor_total, Decimal("1100.00"))
 
+    def test_recebimento_sozinho_nao_cria_conta_nem_liberacao(self):
+        recebimento = self.receber("NF-SOZINHA", "4", "400", "400")
+        self.assertEqual(recebimento.itens.get().quantidade, Decimal("4"))
+        self.assertFalse(TituloPagar.objects.filter(pedido=self.pedido).exists())
+        self.assertFalse(LiberacaoFinanceiraPedido.objects.filter(pedido=self.pedido).exists())
+
+    def test_pedido_com_contas_na_emissao_recusa_solicitacao_por_recebimento(self):
+        self.pedido.contas_geradas_em = timezone.now()
+        self.pedido.save(update_fields=["contas_geradas_em"])
+        recebimento = self.receber("NF-FLUXO-DIRETO", "4", "400", "400")
+        with self.assertRaisesMessage(ValidationError, "já foram geradas na emissão"):
+            registrar_solicitacao_recebimento(recebimento, usuario=self.usuario)
+        self.assertEqual(TituloPagar.objects.get(pedido=self.pedido).valor_original, Decimal("1100.00"))
+
     def test_recebimentos_emitem_somente_seus_valores_e_nf_divergente(self):
         vencimento = timezone.localdate()
-        primeiro = self.receber("NF-A", "8", "810", "810", vencimento_nota=vencimento)
-        segundo = self.receber("NF-B", "2", "200", "300", valor_frete_nota="100", vencimento_nota=vencimento)
+        primeiro = self.receber_e_solicitar("NF-A", "8", "810", "810", vencimento_nota=vencimento)
+        segundo = self.receber_e_solicitar("NF-B", "2", "200", "300", valor_frete_nota="100", vencimento_nota=vencimento)
         titulo_a = primeiro.titulos_financeiros.get()
         titulo_b = segundo.titulos_financeiros.get()
         self.assertEqual(titulo_a.valor_original, Decimal("810.00"))
         self.assertEqual(titulo_b.valor_original, Decimal("300.00"))
-        self.assertEqual(titulo_a.status, TituloPagar.Status.AGUARDANDO_APROVACAO)
-        self.assertEqual(titulo_b.status, TituloPagar.Status.AGUARDANDO_APROVACAO)
+        self.assertEqual(titulo_a.status, TituloPagar.Status.PREVISTA)
+        self.assertEqual(titulo_b.status, TituloPagar.Status.PREVISTA)
         self.assertEqual(titulo_a.vencimento, vencimento)
         self.assertEqual(titulo_a.documento_numero, "NF-A")
         self.assertEqual(primeiro.liberacao_financeira.valor_esperado, Decimal("800.00"))
@@ -83,13 +105,13 @@ class SolicitacoesRecebimentosTests(DadosRecebimentos, TestCase):
         self.assertFalse(segundo.liberacao_financeira.divergencias_comerciais)
 
     def test_nota_incoerente_preserva_recebimento_e_bloqueia_solicitacao(self):
-        recebimento = self.receber("NF-INCOERENTE", "4", "400", "401")
+        recebimento = self.receber_e_solicitar("NF-INCOERENTE", "4", "400", "401")
         self.assertEqual(recebimento.liberacao_financeira.status, LiberacaoFinanceiraPedido.Status.DIVERGENTE)
         self.assertEqual(recebimento.itens.get().quantidade, Decimal("4"))
         self.assertFalse(TituloPagar.objects.filter(recebimento=recebimento).exists())
 
     def test_compra_com_nota_ja_recebida_e_reprocessamento_sao_idempotentes(self):
-        recebimento = self.receber("NF-UNICA", "3", "300", "300")
+        recebimento = self.receber_e_solicitar("NF-UNICA", "3", "300", "300")
         original = recebimento.liberacao_financeira
         self.assertEqual(registrar_solicitacao_recebimento(recebimento, usuario=self.usuario), original)
         with self.assertRaisesMessage(ValidationError, "já foi registrada"):
@@ -104,15 +126,15 @@ class SolicitacoesRecebimentosTests(DadosRecebimentos, TestCase):
         self.pedido.save(update_fields=["condicao_pagamento"])
         sincronizar_parcelas_previstas_condicao(self.pedido)
         vencimento = timezone.localdate() + timedelta(days=30)
-        recebimento = self.receber("NF-PARCIAL", "4", "400", "400", vencimento_nota=vencimento)
+        recebimento = self.receber_e_solicitar("NF-PARCIAL", "4", "400", "400", vencimento_nota=vencimento)
         titulos = recebimento.titulos_financeiros.order_by("parcela_ordem")
         self.assertEqual(list(titulos.values_list("valor_original", flat=True)), [Decimal("133.33"), Decimal("133.33"), Decimal("133.34")])
         self.assertEqual(list(titulos.values_list("vencimento", flat=True)), [vencimento + timedelta(days=dias) for dias in (0, 30, 60)])
-        self.assertEqual(set(titulos.values_list("status", flat=True)), {TituloPagar.Status.AGUARDANDO_APROVACAO})
+        self.assertEqual(set(titulos.values_list("status", flat=True)), {TituloPagar.Status.PREVISTA})
         self.assertEqual(len(set(titulos.values_list("referencia_externa", flat=True))), 3)
 
     def test_excedente_fisico_e_valor_inferior_sao_divergencias_comerciais(self):
-        recebimento = self.receber("NF-EXCEDENTE", "11", "1060", "1160", valor_frete_nota="100")
+        recebimento = self.receber_e_solicitar("NF-EXCEDENTE", "11", "1060", "1160", valor_frete_nota="100")
         liberacao = recebimento.liberacao_financeira
         self.assertEqual(liberacao.valor_esperado, Decimal("1200.00"))
         self.assertEqual(liberacao.valor_origem, Decimal("1160.00"))
@@ -128,8 +150,8 @@ class SolicitacoesRecebimentosTests(DadosRecebimentos, TestCase):
         self.pedido.valor_total = Decimal("900.00")
         self.pedido.save(update_fields=["descontos", "valor_total"])
 
-        parcial = self.receber("NF-DESCONTO-1", "4", "320", "320")
-        final = self.receber("NF-DESCONTO-2", "6", "480", "580", valor_frete_nota="100")
+        parcial = self.receber_e_solicitar("NF-DESCONTO-1", "4", "320", "320")
+        final = self.receber_e_solicitar("NF-DESCONTO-2", "6", "480", "580", valor_frete_nota="100")
         self.assertEqual(parcial.liberacao_financeira.valor_esperado, Decimal("320.00"))
         self.assertEqual(final.liberacao_financeira.valor_esperado, Decimal("580.00"))
         self.assertFalse(parcial.liberacao_financeira.divergencias_comerciais)
@@ -141,14 +163,14 @@ class SolicitacoesRecebimentosTests(DadosRecebimentos, TestCase):
             referencia="SINAL-SINTETICO", usuario=self.usuario, justificativa="Contrato sintético.",
         )
         titulo_antecipacao = autorizar_liberacao(antecipacao, usuario=self.usuario)
-        recebimento = self.receber("NF-COMPENSA", "4", "400", "400", vencimento_nota=timezone.localdate())
+        recebimento = self.receber_e_solicitar("NF-COMPENSA", "4", "400", "400", vencimento_nota=timezone.localdate())
         titulo = recebimento.titulos_financeiros.get()
         self.assertEqual(recebimento.liberacao_financeira.valor_compensado, Decimal("150.00"))
         self.assertEqual(titulo.valor_original + titulo_antecipacao.valor_original, Decimal("400.00"))
 
         cancelar_pedido(pedido=self.pedido, usuario=self.usuario, motivo="Saldo a entregar cancelado.")
         titulo.refresh_from_db()
-        self.assertEqual(titulo.status, TituloPagar.Status.AGUARDANDO_APROVACAO)
+        self.assertEqual(titulo.status, TituloPagar.Status.PREVISTA)
         self.assertEqual(titulo.valor_original, Decimal("250.00"))
 
     def test_historico_pago_impede_duplicar_e_diagnostico_preserva_registros(self):
@@ -158,7 +180,7 @@ class SolicitacoesRecebimentosTests(DadosRecebimentos, TestCase):
             status=TituloPagar.Status.PAGO,
         )
         pagamento = Pagamento.objects.create(titulo=historico, data_pagamento=timezone.localdate(), valor=Decimal("1100.00"))
-        recebimento = self.receber("NF-DO-HISTORICO", "4", "400", "400", vencimento_nota=timezone.localdate())
+        recebimento = self.receber_e_solicitar("NF-DO-HISTORICO", "4", "400", "400", vencimento_nota=timezone.localdate())
         self.assertFalse(recebimento.titulos_financeiros.exists())
         self.assertEqual(recebimento.liberacao_financeira.status, LiberacaoFinanceiraPedido.Status.DIVERGENTE)
 
@@ -175,7 +197,7 @@ class SolicitacoesRecebimentosTests(DadosRecebimentos, TestCase):
 
 class ConcorrenciaRecebimentosTests(DadosRecebimentos, TransactionTestCase):
     @skipUnlessDBFeature("has_select_for_update")
-    def test_registros_simultaneos_da_mesma_nota_geram_uma_unica_obrigacao(self):
+    def test_registros_simultaneos_da_mesma_nota_geram_um_unico_recebimento(self):
         self.criar_dados()
         barreira = Barrier(2)
 
@@ -196,7 +218,7 @@ class ConcorrenciaRecebimentosTests(DadosRecebimentos, TransactionTestCase):
         recebimento = RecebimentoPedido.objects.get(pedido=self.pedido, numero_nota_fiscal="NF-SIMULTANEA")
         self.assertIn(recebimento.pk, resultados)
         self.assertTrue(any(isinstance(resultado, str) and "já foi registrada" in resultado for resultado in resultados))
-        self.assertEqual(recebimento.titulos_financeiros.count(), 1)
-        self.assertEqual(self.pedido.liberacoes_financeiras.count(), 1)
+        self.assertFalse(recebimento.titulos_financeiros.exists())
+        self.assertFalse(self.pedido.liberacoes_financeiras.exists())
         self.item.refresh_from_db()
         self.assertEqual(self.item.quantidade_recebida, Decimal("2"))

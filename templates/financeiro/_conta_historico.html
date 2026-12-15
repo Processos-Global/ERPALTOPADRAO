@@ -1,0 +1,8 @@
+{% load financeiro_extras %}
+<ol class="fin-timeline">
+  {% for evento in historico %}
+    <li class="fin-timeline__item">{% with rotulo=evento|rotulo_do_evento %}<strong>{{ rotulo|default:evento.descricao }}</strong>{% if rotulo and evento.descricao %}<p>{{ evento.descricao }}</p>{% endif %}{% endwith %}<small>{{ evento.criado_em|date:"d/m/Y H:i" }}{% if evento.usuario %} · {{ evento.usuario|nome_usuario }}{% endif %}</small>
+      {% with mudancas=evento|mudancas_do_evento %}{% if mudancas %}<ul class="fin-mudancas">{% for mudanca in mudancas %}<li>{{ mudanca.rotulo }}: {{ mudanca.anterior|default:"vazio" }} → {{ mudanca.novo|default:"vazio" }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
+    </li>
+  {% empty %}<li class="fin-muted">Sem registros.</li>{% endfor %}
+</ol>

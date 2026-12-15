@@ -2,6 +2,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.urls import reverse
 
+from compras.services.valores import formatar_moeda
 from financeiro.services.permissoes import permissao_modulo_financeiro_permite, permissoes_modulo_financeiro_ativas
 from usuarios.models import TipoNotificacao
 from usuarios.services.notificacoes import criar_notificacao
@@ -26,7 +27,7 @@ def notificar_aprovadores(titulo):
         criar_notificacao(
             usuario=usuario,
             titulo="Conta a Pagar aguardando aprovação",
-            mensagem=f"{titulo.numero} · {titulo.descricao} · R$ {titulo.valor_liquido:,.2f}",
+            mensagem=f"{titulo.numero} · {titulo.descricao} · {formatar_moeda(titulo.valor_liquido)}",
             modulo=modulo,
             tipo=TipoNotificacao.ACAO,
             evento="FINANCEIRO_APROVACAO",

@@ -61,6 +61,13 @@ class PedidoCompra(models.Model):
     )
     cancelado_em = models.DateTimeField(null=True, blank=True)
     motivo_cancelamento = models.TextField(blank=True)
+    contas_geradas_em = models.DateTimeField(
+        null=True, blank=True, editable=False, db_index=True,
+        help_text=(
+            "Ativa a geração direta das contas a pagar na emissão. Vazio identifica pedido "
+            "anterior ao fluxo direto, ainda não conciliado com o Financeiro."
+        ),
+    )
 
     class Meta:
         ordering = ("-criado_em",)
@@ -229,6 +236,17 @@ class RecebimentoPedido(models.Model):
     @property
     def valor_itens_recebidos(self):
         return sum(((item.valor_recebido or Decimal("0")) for item in self.itens.all()), Decimal("0"))
+
+    @property
+    def pendencia_fiscal(self):
+        """O que falta no documento da entrega. Não condiciona as contas a pagar."""
+        if not (self.numero_nota_fiscal and self.arquivo_nota_fiscal and self.valor_total_nota):
+            return "Informe número, arquivo e valor total da nota fiscal."
+        if any(item.valor_recebido is None for item in self.itens.all()):
+            return "Informe o valor documentado de todos os itens recebidos."
+        if self.valor_itens_recebidos + (self.valor_frete_nota or Decimal("0")) != self.valor_total_nota:
+            return "O total da nota deve corresponder aos itens recebidos e ao frete discriminado."
+        return ""
 
     @property
     def nome_arquivo_nota_fiscal(self):

@@ -1,164 +1,83 @@
 {% extends "financeiro/base_financeiro.html" %}
 {% load financeiro_extras l10n %}
 {% block financeiro_title %}Aprovações{% endblock %}
+{% block fin_icone %}check{% endblock %}
+{% block fin_titulo %}Aprovações{% endblock %}
+{% block fin_descricao %}Contas conferidas que dependem da sua decisão. Somente as aprovadas podem entrar em malote.{% endblock %}
+{% block fin_acoes %}{% include 'financeiro/_exportar.html' with tipo='aprovacoes' %}{% endblock %}
 {% block financeiro_content %}
-<header class="fin-head">
-  <div class="fin-head__copy">
-    <h1 class="fin-title">Aprovações</h1>
-    <p class="fin-sub">{{ page_obj.paginator.count }} conta{{ page_obj.paginator.count|pluralize }} · {{ total|moeda_br }}</p>
-  </div>
-  {% include 'financeiro/_exportar.html' with tipo='aprovacoes' %}
-</header>
-
-<form class="fin-toolbar" method="get" data-local-submit-loading>
-  <div class="fin-filter-field">
-    <label for="aprovacao-busca">Buscar</label>
-    <input class="fin-control" id="aprovacao-busca" name="q" value="{{ filtros.q }}" placeholder="Conta, fornecedor ou descrição">
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-obra">Obra</label>
-    <select class="fin-control" id="aprovacao-obra" name="obra">
-      <option value="">Todas</option>
-      {% for obra in obras %}<option value="{{ obra.pk|unlocalize }}" {% if filtros.obra == obra.pk|stringformat:'s' %}selected{% endif %}>{{ obra }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-origem">Origem</label>
-    <select class="fin-control" id="aprovacao-origem" name="origem">
-      <option value="">Todas</option>
-      {% for valor, rotulo in origem_choices %}<option value="{{ valor }}" {% if filtros.origem == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-fornecedor">Fornecedor</label>
-    <select class="fin-control" id="aprovacao-fornecedor" name="fornecedor">
-      <option value="">Todos</option>
-      {% for fornecedor in fornecedores %}<option value="{{ fornecedor.pk|unlocalize }}" {% if filtros.fornecedor == fornecedor.pk|stringformat:'s' %}selected{% endif %}>{{ fornecedor.nome_exibicao }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-status">Status</label>
-    <select class="fin-control" id="aprovacao-status" name="status">
-      <option value="fila" {% if filtros.status == 'fila' %}selected{% endif %}>Fila de análise</option>
-      <option value="todos" {% if filtros.status == 'todos' %}selected{% endif %}>Todos</option>
-      {% for valor, rotulo in status_choices %}<option value="{{ valor }}" {% if filtros.status == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-divergencia">Divergência</label>
-    <select class="fin-control" id="aprovacao-divergencia" name="divergencia">
-      <option value="">Todas</option>
-      <option value="sim" {% if filtros.divergencia == 'sim' %}selected{% endif %}>Com divergência</option>
-      <option value="nao" {% if filtros.divergencia == 'nao' %}selected{% endif %}>Sem divergência</option>
-    </select>
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-conferencia">Conferência documental</label>
-    <select class="fin-control" id="aprovacao-conferencia" name="conferencia">
-      <option value="">Todas</option>
-      {% for valor, rotulo in conferencia_choices %}<option value="{{ valor }}" {% if filtros.conferencia == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-apropriacao">Apropriação</label>
-    <select class="fin-control" id="aprovacao-apropriacao" name="apropriacao">
-      <option value="">Todas</option>
-      {% for conta in apropriacoes %}<option value="{{ conta.pk|unlocalize }}" {% if filtros.apropriacao == conta.pk|stringformat:'s' %}selected{% endif %}>{{ conta.caminho }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-classificacao">Classificação</label>
-    <select class="fin-control" id="aprovacao-classificacao" name="classificacao">
-      <option value="">Todas</option>
-      {% for valor, rotulo in classificacao_choices %}<option value="{{ valor }}" {% if filtros.classificacao == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-solicitada-de">Solicitada de</label>
-    <input class="fin-control" type="date" id="aprovacao-solicitada-de" name="solicitada_de" value="{{ filtros.solicitada_de }}">
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-solicitada-ate">Solicitada até</label>
-    <input class="fin-control" type="date" id="aprovacao-solicitada-ate" name="solicitada_ate" value="{{ filtros.solicitada_ate }}">
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-vencimento-de">Vencimento de</label>
-    <input class="fin-control" type="date" id="aprovacao-vencimento-de" name="vencimento_de" value="{{ filtros.vencimento_de }}">
-  </div>
-  <div class="fin-filter-field">
-    <label for="aprovacao-vencimento-ate">Vencimento até</label>
-    <input class="fin-control" type="date" id="aprovacao-vencimento-ate" name="vencimento_ate" value="{{ filtros.vencimento_ate }}">
-  </div>
-  <div class="fin-toolbar__actions">
-    <button class="fin-btn fin-btn--primary">Filtrar</button>
-    <a class="fin-btn" href="{% url 'financeiro:aprovacoes' %}">Limpar</a>
-  </div>
+<form class="fin-toolbar" method="get" aria-label="Filtros de aprovações" data-local-submit-loading>
+  <label class="fin-filter-field fin-toolbar__busca">Buscar<input class="fin-control" type="search" name="q" value="{{ filtros.q }}" placeholder="Conta, pedido, fornecedor ou descrição"></label>
+  {% include 'financeiro/_filtro_obra.html' with selecionada=filtros.obra %}
+  <label class="fin-filter-field">Fornecedor<select class="fin-control" name="fornecedor"><option value="">Todos</option>{% for fornecedor in fornecedores %}<option value="{{ fornecedor.pk|unlocalize }}" {% if filtros.fornecedor == fornecedor.pk|stringformat:'s' %}selected{% endif %}>{{ fornecedor.nome_exibicao }}</option>{% endfor %}</select></label>
+  <label class="fin-filter-field">Situação<select class="fin-control" name="status">
+    <option value="fila" {% if filtros.status == 'fila' %}selected{% endif %}>Aguardando decisão</option><option value="todos" {% if filtros.status == 'todos' %}selected{% endif %}>Todas</option>
+    {% for valor, rotulo in status_choices %}{% if valor != 'AGUARDANDO_APROVACAO' %}<option value="{{ valor }}" {% if filtros.status == valor %}selected{% endif %}>{{ rotulo }}</option>{% endif %}{% endfor %}</select></label>
+  <div class="fin-toolbar__actions"><button class="fin-btn fin-btn--primary">Filtrar</button><a class="fin-btn" href="{% url 'financeiro:aprovacoes' %}">Limpar</a></div>
+  <details class="fin-filter-more" {% if filtros.origem or filtros.divergencia or filtros.conferencia or filtros.apropriacao or filtros.classificacao or filtros.solicitada_de or filtros.solicitada_ate or filtros.vencimento_de or filtros.vencimento_ate %}open{% endif %}>
+    <summary>Mais filtros</summary>
+    <div class="fin-filter-more__campos">
+      {% include 'financeiro/_filtro_opcoes.html' with rotulo='Origem' nome='origem' opcoes=origem_choices valor=filtros.origem %}
+      <label class="fin-filter-field">Divergência<select class="fin-control" name="divergencia"><option value="">Todas</option><option value="sim" {% if filtros.divergencia == 'sim' %}selected{% endif %}>Com divergência</option><option value="nao" {% if filtros.divergencia == 'nao' %}selected{% endif %}>Sem divergência</option></select></label>
+      {% include 'financeiro/_filtro_opcoes.html' with rotulo='Conferência documental' nome='conferencia' opcoes=conferencia_choices valor=filtros.conferencia %}
+      <label class="fin-filter-field">Apropriação<select class="fin-control" name="apropriacao"><option value="">Todas</option>{% for conta in apropriacoes %}<option value="{{ conta.pk|unlocalize }}" {% if filtros.apropriacao == conta.pk|stringformat:'s' %}selected{% endif %}>{{ conta.caminho }}</option>{% endfor %}</select></label>
+      {% include 'financeiro/_filtro_opcoes.html' with rotulo='Classificação' nome='classificacao' opcoes=classificacao_choices valor=filtros.classificacao %}
+      <label class="fin-filter-field">Criada de<input class="fin-control" type="date" name="solicitada_de" value="{{ filtros.solicitada_de }}"></label>
+      <label class="fin-filter-field">Criada até<input class="fin-control" type="date" name="solicitada_ate" value="{{ filtros.solicitada_ate }}"></label>
+      <label class="fin-filter-field">Vencimento de<input class="fin-control" type="date" name="vencimento_de" value="{{ filtros.vencimento_de }}"></label>
+      <label class="fin-filter-field">Vencimento até<input class="fin-control" type="date" name="vencimento_ate" value="{{ filtros.vencimento_ate }}"></label>
+    </div>
+  </details>
 </form>
 
-{% if titulos %}
-<section class="fin-section">
-  <div class="fin-section__head">
-    <h2>Solicitações financeiras</h2>
-    {% if pode_aprovar_lote %}
-      <form id="bulk-approval" method="post" action="{% url 'financeiro:aprovacoes_lote' %}">
-        {% csrf_token %}
-        <button class="fin-btn fin-btn--primary">Aprovar selecionadas</button>
-      </form>
-    {% endif %}
-  </div>
-  <div class="fin-section__body--flush fin-table-wrap">
-    <table class="fin-table">
+<section class="fin-section" id="fila-aprovacao" data-selecao aria-label="Contas para aprovação">
+  <div class="fin-section__head"><p class="fin-resumo"><span><strong>{{ page_obj.paginator.count }}</strong> conta{{ page_obj.paginator.count|pluralize }}</span><span>Total <strong>{{ total|moeda_br }}</strong></span></p></div>
+  {% if pode_aprovar_lote %}<form id="bulk-approval" method="post" action="{% url 'financeiro:aprovacoes_lote' %}">{% csrf_token %}{% endif %}
+  <div class="fin-table-wrap">
+    <table class="fin-table fin-table--grade fin-table--cartoes">
       <thead><tr>
-        {% if pode_aprovar_lote %}<th scope="col"><input type="checkbox" class="fin-check" id="check-all" aria-label="Selecionar todas as contas elegíveis da página"></th>{% endif %}
-        <th scope="col">Conta e descrição</th><th scope="col">Origem e obra</th><th scope="col">Solicitação</th>
-        <th scope="col">Vencimento</th><th scope="col">Status</th><th scope="col">Conferência</th>
-        <th scope="col" class="fin-money">Valor solicitado</th><th scope="col">Ação</th>
+        {% if pode_aprovar_lote %}<th scope="col" class="fin-col-check"><input type="checkbox" data-selecionar-todos aria-label="Selecionar todas as contas elegíveis da página"></th>{% endif %}
+        <th scope="col">Fornecedor e conta</th><th scope="col">Obra e pedido</th><th scope="col">Vencimento</th>
+        <th scope="col" class="fin-money">Valor</th><th scope="col">Apropriação</th><th scope="col">Documentos</th><th scope="col">Situação</th><th scope="col" class="fin-col-acoes">Ação</th>
       </tr></thead>
       <tbody>
       {% for titulo in titulos %}
       <tr>
-        {% if pode_aprovar_lote %}
-          <td>{% if titulo.status == 'AGUARDANDO_APROVACAO' and not titulo.divergente %}
-            <input class="fin-check row-check" type="checkbox" name="titulo" aria-label="Selecionar {{ titulo.numero }}" value="{{ titulo.pk|unlocalize }}:{{ titulo.ciclo_aprovacao|unlocalize }}" form="bulk-approval">
-          {% endif %}</td>
-        {% endif %}
-        <td class="fin-main-cell"><strong>{{ titulo.numero }} · {{ titulo.beneficiario_exibicao }}</strong>
-          <small>{{ titulo.descricao }}{% if titulo.parcela_total > 1 %} · Parcela {{ titulo.rotulo_parcela }}{% endif %}</small>
-        </td>
-        <td class="fin-main-cell"><strong>{{ titulo.get_origem_display }} · {{ titulo.obra|default:"Obra não informada" }}</strong>
-          {% if titulo.pedido_id %}<small>{{ titulo.pedido.processo.numero }} · {{ titulo.pedido.numero }}{% if titulo.recebimento_id %} · Recebimento {{ titulo.recebimento_id|unlocalize }}{% endif %}</small>
-          {% elif titulo.plano_financeiro_id %}<small>{{ titulo.plano_financeiro.caminho }}</small>{% endif %}
-        </td>
-        <td class="fin-main-cell"><strong>{{ titulo.criado_em|date:"d/m/Y" }}</strong><small>{{ titulo.criado_por|default:"—" }}</small></td>
-        <td class="fin-date">{{ titulo.vencimento|date:"d/m/Y"|default:"—" }}</td>
-        <td><span class="fin-badge fin-badge--{{ titulo.status|status_fin_classe }}">{% if titulo.status == 'PREVISTA' and titulo.recebimento_id %}Dados pendentes{% else %}{{ titulo.get_status_display }}{% endif %}</span></td>
-        <td class="fin-main-cell"><strong>{{ titulo.get_conferencia_display }}</strong>
-          {% if titulo.divergente %}<small><span class="fin-badge fin-badge--warning">Divergência · análise individual</span></small>{% endif %}
-        </td>
-        <td class="fin-money">{{ titulo.valor_liquido|moeda_br }}</td>
-        <td><a class="fin-btn fin-btn--sm" href="{% url 'financeiro:titulo_detalhe' titulo.pk %}">Analisar</a></td>
+        {% if pode_aprovar_lote %}<td class="fin-col-check" data-rotulo="Selecionar">{% if titulo.status == 'AGUARDANDO_APROVACAO' and not titulo.divergente %}<input type="checkbox" name="titulo" value="{{ titulo.pk|unlocalize }}:{{ titulo.ciclo_aprovacao|unlocalize }}" {% include 'financeiro/_dados_selecao.html' with conta=titulo documentado=titulo.documentos %}>{% endif %}</td>{% endif %}
+        <td data-rotulo="Fornecedor" class="fin-main-cell"><div><strong>{{ titulo.beneficiario_exibicao }}</strong><small><span class="fin-codigo">{{ titulo.numero }}</span>{% if titulo.rotulo_parcela != "—" %} · parcela {{ titulo.rotulo_parcela }}{% endif %}</small><small>{{ titulo|resumo_conta|truncatechars:80 }}</small></div></td>
+        <td data-rotulo="Obra"><div>{{ titulo.obra.nome|default:"—" }}<small>{% if titulo.pedido_id %}<span class="fin-codigo">{{ titulo.pedido.numero }}</span>{% else %}{{ titulo.get_origem_display }}{% endif %}</small></div></td>
+        <td data-rotulo="Vencimento" class="fin-date">{% if titulo.vencimento %}<span {% if titulo.esta_vencido %}class="fin-danger-text"{% endif %}>{{ titulo.vencimento|date:"d/m/Y" }}</span>{% else %}<span class="fin-ausente">A definir</span>{% endif %}</td>
+        <td data-rotulo="Valor" class="fin-money">{{ titulo.valor_liquido|moeda_br }}</td>
+        <td data-rotulo="Apropriação">{{ titulo.plano_financeiro.nome|default:"—" }}</td>
+        <td data-rotulo="Documentos">{% if titulo.documentos %}<span class="fin-badge fin-badge--success">{{ titulo.documentos }} anexo{{ titulo.documentos|pluralize }}</span>{% else %}<span class="fin-badge fin-badge--warning">Sem documento</span>{% endif %}</td>
+        <td data-rotulo="Situação"><div><span class="fin-badge fin-badge--{{ titulo.status|status_fin_classe }}">{{ titulo.get_status_display }}</span><small>{% if titulo.conferido_por_id %}Conferida por {{ titulo.conferido_por|nome_usuario }}{% elif titulo.criado_por_id %}Solicitada por {{ titulo.criado_por|nome_usuario }}{% endif %}</small>{% if titulo.divergente %}<small class="fin-danger-text">Divergência: decisão individual</small>{% endif %}</div></td>
+        <td data-rotulo="" class="fin-col-acoes"><a class="fin-btn fin-btn--sm" href="{% url 'financeiro:titulo_detalhe' titulo.pk %}?retorno={{ request.get_full_path|urlencode:'' }}">Analisar</a></td>
       </tr>
-      {% endfor %}
+      {% empty %}<tr><td colspan="9" class="fin-empty"><strong>Nenhuma conta encontrada</strong>Contas aparecem aqui quando a conferência é concluída e enviada para aprovação.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
+  {% if pode_aprovar_lote %}
+  <div class="fin-selecao">
+    {% include 'financeiro/_selecao.html' %}
+    <div class="fin-actions">
+      <button class="fin-btn" type="button" value="CORRECAO_SOLICITADA" data-exige-selecao data-abrir-dialogo="fin-decisao" data-titulo="Solicitar correção" data-explicacao="As contas voltam para ajuste com a sua orientação." disabled>Solicitar correção</button>
+      <button class="fin-btn fin-btn--danger" type="button" value="REJEITADO" data-exige-selecao data-abrir-dialogo="fin-decisao" data-titulo="Reprovar" data-explicacao="As contas saem da fila e só retornam após correção e novo envio." disabled>Reprovar</button>
+      <button class="fin-btn fin-btn--primary" type="button" value="APROVADO" data-exige-selecao data-abrir-dialogo="fin-decisao" data-titulo="Aprovar" data-explicacao="As contas ficam disponíveis para malote. A aprovação não registra pagamento." disabled>Aprovar selecionadas</button>
+    </div>
+  </div>
+  <dialog class="fin-dialogo" id="fin-decisao" aria-labelledby="t-decisao">
+    <div class="fin-dialogo__head"><h2 id="t-decisao">Aprovar</h2></div>
+    <div class="fin-dialogo__body">
+      <p><strong data-saida="quantidade">0</strong> conta(s), no total de <strong data-saida="total">R$ 0,00</strong>.</p>
+      <p data-explicacao></p>
+      <ul class="fin-selecionadas" data-lista-selecionada></ul>
+      <div class="fin-field"><label for="decisao-lote-observacao" data-rotulo-observacao>Observação (opcional)</label><textarea class="fin-control" id="decisao-lote-observacao" name="observacao" maxlength="500"></textarea></div>
+    </div>
+    <div class="fin-dialogo__acoes"><button class="fin-btn" type="button" data-fechar-dialogo>Voltar</button><button class="fin-btn fin-btn--primary" name="decisao" value="APROVADO" data-confirmar>Aprovar</button></div>
+  </dialog>
+  </form>
+  {% endif %}
   {% include 'financeiro/_paginacao.html' %}
 </section>
-{% else %}
-<section class="fin-section"><div class="fin-empty"><strong>Nenhuma solicitação encontrada</strong></div></section>
-{% endif %}
-{% if pode_aprovar_lote %}
-<script>
-(() => {
-  const todos = document.getElementById('check-all');
-  const contas = Array.from(document.querySelectorAll('.row-check'));
-  todos.addEventListener('change', () => contas.forEach(conta => { conta.checked = todos.checked; }));
-  contas.forEach(conta => conta.addEventListener('change', () => {
-    const quantidade = contas.filter(item => item.checked).length;
-    todos.checked = quantidade === contas.length;
-    todos.indeterminate = quantidade > 0 && quantidade < contas.length;
-  }));
-})();
-</script>
-{% endif %}
 {% endblock %}

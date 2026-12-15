@@ -11,14 +11,16 @@ import zipfile
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q, Sum
+from django.db.models import Count, Exists, F, OuterRef, Q, Sum
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from cadastros.models import Fornecedor
 from financeiro.models import (
+    AnexoTituloPagar,
     AprovacaoTituloFinanceiro,
     ItemRelatorioPagamento,
     Pagamento,
@@ -26,9 +28,11 @@ from financeiro.models import (
     TituloPagar,
 )
 from financeiro.services.agenda import _inteiro_positivo, titulos_disponiveis_pagamento
+from financeiro.services.fila_conferencia import resumo_titulos
+from financeiro.services.malotes import itens_vigentes
+from financeiro.services.malotes_pdf import gerar_pdf_malote
 from financeiro.services.numeracao import gerar_numero
 from financeiro.services.permissoes import financeiro_acao_required
-from financeiro.views.pagamentos import ABAS_PAGAMENTOS
 
 
 def _parse_data(valor):
@@ -45,8 +49,9 @@ def _intervalo_local(data_inicio, data_fim):
     return inicio, fim
 
 
-def _aprovacoes_disponiveis(data_inicio=None, data_fim=None, obra_ids=None):
-    ja_emitidos = ItemRelatorioPagamento.objects.filter(titulo_id=OuterRef("titulo_id"))
+def _aprovacoes_disponiveis(data_inicio=None, data_fim=None, obra_ids=None, fornecedor_id=None):
+    # Item invalidado por alteração da conta permanece no histórico, mas não impede nova emissão.
+    ja_emitidos = itens_vigentes().filter(titulo_id=OuterRef("titulo_id"))
     elegiveis = titulos_disponiveis_pagamento(TituloPagar.objects.all()).order_by().values("pk")
     qs = (
         AprovacaoTituloFinanceiro.objects.filter(
@@ -75,6 +80,8 @@ def _aprovacoes_disponiveis(data_inicio=None, data_fim=None, obra_ids=None):
         qs = qs.filter(titulo__vencimento__lte=data_fim)
     if obra_ids:
         qs = qs.filter(titulo__obra_id__in=obra_ids)
+    if fornecedor_id:
+        qs = qs.filter(titulo__fornecedor_id=fornecedor_id)
     return qs
 
 
@@ -95,13 +102,15 @@ def _parse_obras(valores):
     return sorted(ids)
 
 
-def _url_relatorios(data_inicio=None, data_fim=None, obra_ids=None):
+def _url_relatorios(data_inicio=None, data_fim=None, obra_ids=None, fornecedor_id=None):
     params = []
     if data_inicio:
         params.append(("inicio", data_inicio.strftime("%Y-%m-%d")))
     if data_fim:
         params.append(("fim", data_fim.strftime("%Y-%m-%d")))
     params.extend(("obra", pk) for pk in (obra_ids or []))
+    if fornecedor_id:
+        params.append(("fornecedor", fornecedor_id))
     base = reverse("financeiro:relatorios_pagamento")
     return f"{base}?{urlencode(params)}" if params else base
 
@@ -155,6 +164,20 @@ def _dados_item(aprovacao):
     }
 
 
+def _impedimento_para_emitir(titulo, meio_informado=None):
+    """O malote executa o que foi aprovado: a forma de pagamento nunca muda nesta etapa."""
+    if not titulo.meio_pagamento:
+        return "aprovada sem forma de pagamento. Corrija a conta e aprove novamente antes de emitir."
+    if meio_informado and meio_informado.strip() != titulo.meio_pagamento:
+        return (f"a forma aprovada é {titulo.get_meio_pagamento_display()} e não pode ser alterada no malote. "
+                "Corrija a conta e aprove novamente.")
+    if titulo.meio_pagamento == "PIX" and not (titulo.beneficiario_pix or (titulo.fornecedor_id and titulo.fornecedor.pix)):
+        return "cadastre a chave PIX antes de emitir."
+    if titulo.pendencias_origem:
+        return "Compras alterou a contratação depois da aprovação. Registre o tratamento na conta antes de emitir."
+    return ""
+
+
 def _assinatura_documento(titulo):
     documento = re.sub(r"\s+", "", (titulo.documento_numero or "").upper())
     fornecedor = re.sub(r"\D", "", titulo.beneficiario_documento or "")
@@ -173,21 +196,27 @@ def relatorios_pagamento(request):
     data_inicio = _parse_data(request.GET.get("inicio"))
     data_fim = _parse_data(request.GET.get("fim"))
     obra_ids = _parse_obras(request.GET.getlist("obra"))
+    fornecedor_id = _inteiro_positivo(request.GET.get("fornecedor"))
 
     if data_inicio and data_fim and data_fim < data_inicio:
         data_inicio, data_fim = data_fim, data_inicio
 
-    aprovacoes = Paginator(_aprovacoes_disponiveis(data_inicio, data_fim, obra_ids=obra_ids), 40).get_page(request.GET.get("page"))
+    disponiveis = _aprovacoes_disponiveis(data_inicio, data_fim, obra_ids=obra_ids, fornecedor_id=fornecedor_id)
+    com_documento = Exists(AnexoTituloPagar.objects.filter(titulo_id=OuterRef("titulo_id")))
+    # Página ampla: a seleção do malote vale para as contas exibidas.
+    aprovacoes = Paginator(
+        disponiveis.annotate(com_anexo=com_documento).order_by("titulo__obra__nome", "titulo__vencimento", "id"), 100,
+    ).get_page(request.GET.get("page"))
     itens_preview = [
-        {"aprovacao": a, "titulo": a.titulo, "valor": a.titulo.saldo_aberto}
+        {"aprovacao": a, "titulo": a.titulo, "valor": a.titulo.saldo_aberto,
+         "documentado": a.com_anexo or bool(a.titulo.arquivo_documento)}
         for a in aprovacoes
     ]
     total_preview = sum((item["valor"] for item in itens_preview), Decimal("0"))
-    meios = TituloPagar._meta.get_field("meio_pagamento").choices
     # Identidade composta: emissor + documento + parcela. Itens da mesma
     # aprovação continuam protegidos pelo OneToOne de ItemRelatorioPagamento.
     assinaturas_emitidas = set()
-    ja_emitidos = ItemRelatorioPagamento.objects.exclude(documento_numero="").select_related("titulo__fornecedor")
+    ja_emitidos = itens_vigentes().exclude(documento_numero="").select_related("titulo__fornecedor")
     if any(_assinatura_documento(item["titulo"]) for item in itens_preview):
         for item in ja_emitidos.iterator():
             assinatura = _assinatura_documento(item.titulo)
@@ -199,8 +228,6 @@ def relatorios_pagamento(request):
         preview["duplicado"] = bool(assinatura and assinatura in vistas)
         if assinatura:
             vistas.add(assinatura)
-        preview["meio"] = preview["titulo"].meio_pagamento or ""
-
 
     obras = list(
         TituloPagar.objects.filter(obra__isnull=False)
@@ -212,7 +239,11 @@ def relatorios_pagamento(request):
 
     historico = list(
         RelatorioPagamento.objects.select_related("emitido_por")
-        .annotate(total_itens=Sum("itens__valor"))
+        .annotate(
+            total_itens=Sum("itens__valor"),
+            itens_invalidados=Count("itens", filter=Q(itens__invalidado_em__isnull=False)),
+            itens_pagos=Count("itens", filter=Q(itens__titulo__pagamento__status=Pagamento.Status.EFETIVADO)),
+        )
         .order_by("-emitido_em", "-id")[:100]
     )
 
@@ -248,11 +279,12 @@ def relatorios_pagamento(request):
             "obra_ids": obra_ids,
             "obras_selecionadas": obras_selecionadas,
             "itens_preview": itens_preview,
-            "meios_pagamento": meios,
             "total_preview": total_preview,
             "historico": historico,
             "page_obj": aprovacoes,
-            "aba": "pacotes", "abas_pagamentos": ABAS_PAGAMENTOS,
+            "resumo": resumo_titulos(TituloPagar.objects.filter(pk__in=disponiveis.order_by().values("titulo_id"))),
+            "fornecedor_id": fornecedor_id,
+            "fornecedor_selecionado": Fornecedor.objects.filter(pk=fornecedor_id).first() if fornecedor_id else None,
         },
     )
 
@@ -264,51 +296,46 @@ def relatorio_pagamento_emitir(request):
     data_inicio = _parse_data(request.POST.get("inicio"))
     data_fim = _parse_data(request.POST.get("fim"))
     obra_ids = _parse_obras(request.POST.getlist("obra"))
+    fornecedor_id = _inteiro_positivo(request.POST.get("fornecedor"))
+    retorno = _url_relatorios(data_inicio, data_fim, obra_ids, fornecedor_id)
 
     if data_inicio and data_fim and data_fim < data_inicio:
         messages.error(request, "A data final não pode ser anterior à data inicial.")
-        return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
+        return redirect(retorno)
 
     ids_raw = request.POST.getlist("aprovacoes")
     ids = {identificador for v in ids_raw if (identificador := _inteiro_positivo(v))}
     if not ids or len(ids) != len(ids_raw):
         messages.error(request, "Selecione ao menos um pagamento válido.")
-        return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
+        return redirect(retorno)
     titulos_ids = AprovacaoTituloFinanceiro.objects.filter(pk__in=ids).values_list("titulo_id", flat=True)
     # As mutações de aprovação e pagamento também bloqueiam primeiro o título.
     list(TituloPagar.objects.filter(pk__in=list(titulos_ids)).select_for_update().order_by("pk").values_list("pk", flat=True))
-    aprovacoes = list(_aprovacoes_disponiveis(data_inicio, data_fim, obra_ids=obra_ids).filter(pk__in=ids))
+    aprovacoes = list(_aprovacoes_disponiveis(data_inicio, data_fim, obra_ids=obra_ids, fornecedor_id=fornecedor_id).filter(pk__in=ids))
     if len(aprovacoes) != len(ids):
         messages.error(request, "Um ou mais pagamentos já foram emitidos ou não estão disponíveis. Atualize a seleção.")
-        return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
+        return redirect(retorno)
     assinaturas = {}
     for aprovacao in aprovacoes:
         chave = _assinatura_documento(aprovacao.titulo)
         if chave:
             if chave in assinaturas:
                 messages.error(request, "Há duas contas para o mesmo fornecedor, documento e parcela na seleção. Revise antes de emitir.")
-                return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
+                return redirect(retorno)
             assinaturas[chave] = aprovacao.titulo_id
-    meios_validos = dict(TituloPagar._meta.get_field("meio_pagamento").choices)
-    meios_escolhidos = {}
     for aprovacao in aprovacoes:
-        meio = request.POST.get(f"meio_{aprovacao.pk}", "").strip()
-        if meio not in meios_validos:
-            messages.error(request, f"Informe o meio de pagamento da conta {aprovacao.titulo.numero}.")
-            return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
-        if meio == "PIX" and not (aprovacao.titulo.beneficiario_pix or (aprovacao.titulo.fornecedor_id and aprovacao.titulo.fornecedor.pix)):
-            messages.error(request, f"Conta {aprovacao.titulo.numero}: cadastre a chave PIX antes de emitir.")
-            return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
-        meios_escolhidos[aprovacao.pk] = meio
+        if impedimento := _impedimento_para_emitir(aprovacao.titulo, request.POST.get(f"meio_{aprovacao.pk}")):
+            messages.error(request, f"Conta {aprovacao.titulo.numero}: {impedimento}")
+            return redirect(retorno)
     # A sequência serializa também checagens do mesmo documento em títulos distintos.
     numero_relatorio = gerar_numero("RELATORIO_PAGAMENTO")
     if assinaturas:
-        emitidos = ItemRelatorioPagamento.objects.exclude(documento_numero="").select_related("titulo__fornecedor")
+        emitidos = itens_vigentes().exclude(documento_numero="").select_related("titulo__fornecedor")
         for item in emitidos.iterator():
             if _assinatura_documento(item.titulo) in assinaturas:
                 transaction.set_rollback(True)
                 messages.error(request, "Documento/parcela já consta em outro malote. Consulte o histórico.")
-                return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
+                return redirect(retorno)
     relatorio = RelatorioPagamento.objects.create(
         numero=numero_relatorio,
         periodo_inicio=min(a.criado_em.date() for a in aprovacoes),
@@ -320,20 +347,17 @@ def relatorio_pagamento_emitir(request):
     total = Decimal("0")
     for aprovacao in aprovacoes:
         dados = _dados_item(aprovacao)
-        dados["forma_pagamento"] = meios_validos[meios_escolhidos[aprovacao.pk]]
         total += dados["valor"]
         itens.append(ItemRelatorioPagamento(relatorio=relatorio, **dados))
 
     ItemRelatorioPagamento.objects.bulk_create(itens)
-    for aprovacao in aprovacoes:
-        TituloPagar.objects.filter(pk=aprovacao.titulo_id).update(meio_pagamento=meios_escolhidos[aprovacao.pk])
     relatorio.quantidade_itens = len(itens)
     relatorio.valor_total = total
     relatorio.save(update_fields=["quantidade_itens", "valor_total"])
 
     messages.success(
         request,
-        f"Relatório {relatorio.numero} emitido com {len(itens)} pagamento(s).",
+        f"Malote {relatorio.numero} emitido com {len(itens)} pagamento(s).",
     )
     return redirect("financeiro:relatorio_pagamento_excel", pk=relatorio.pk)
 
@@ -346,7 +370,8 @@ def relatorio_pagamento_excel(request, pk):
     )
 
     obra_id = _parse_obra_id(request.GET.get("obra"))
-    somente_excel = request.GET.get("formato") == "xlsx"
+    formato = request.GET.get("formato")
+    somente_excel = formato == "xlsx"
     itens_qs = (
         relatorio.itens.select_related("titulo", "titulo__pedido", "titulo__obra", "titulo__recebimento")
         .prefetch_related("titulo__anexos", "titulo__pedido__anexos", "titulo__pedido__recebimentos")
@@ -363,6 +388,13 @@ def relatorio_pagamento_excel(request, pk):
     obra_reemissao = None
     if obra_id and itens:
         obra_reemissao = itens[0].obra_nome or str(getattr(itens[0].titulo, "obra", "") or "Obra")
+
+    if formato == "pdf":
+        from django.http import HttpResponse
+        resposta = HttpResponse(gerar_pdf_malote(relatorio, itens, obra=obra_reemissao), content_type="application/pdf")
+        resposta["Content-Disposition"] = f'attachment; filename="{relatorio.numero}_obra_{obra_id or "todas"}.pdf"'
+        resposta["Cache-Control"] = "private, no-store"
+        return resposta
 
     try:
         from openpyxl import Workbook
@@ -436,9 +468,9 @@ def relatorio_pagamento_excel(request, pk):
             item.valor,
             None,
             item.valor,
-            "Previsto",
+            "INVALIDADO: NÃO PAGAR" if item.invalidado_em else "Previsto",
             item.forma_pagamento,
-            item.observacao,
+            f"{item.motivo_invalidacao}\n{item.observacao}".strip() if item.invalidado_em else item.observacao,
             dados_beneficiario,
         ]
 
@@ -474,6 +506,7 @@ def relatorio_pagamento_excel(request, pk):
     meta = wb.create_sheet("Controle da emissão")
     meta.sheet_view.showGridLines = False
     total_exportado = sum((item.valor for item in itens), Decimal("0"))
+    invalidados = [item for item in itens if item.invalidado_em]
     controle = [
         ("Relatório", relatorio.numero),
         ("Período das aprovações", f"{relatorio.periodo_inicio:%d/%m/%Y} a {relatorio.periodo_fim:%d/%m/%Y}"),
@@ -483,6 +516,13 @@ def relatorio_pagamento_excel(request, pk):
         ("Quantidade exportada", len(itens)),
         ("Valor exportado", total_exportado),
     ]
+    if invalidados:
+        total_invalidado = sum((item.valor for item in invalidados), Decimal("0"))
+        controle += [
+            ("Itens invalidados após a emissão", len(invalidados)),
+            ("Valor invalidado", total_invalidado),
+            ("Valor vigente a pagar", total_exportado - total_invalidado),
+        ]
     for linha, (rotulo, valor) in enumerate(controle, 1):
         meta.cell(row=linha, column=1, value=rotulo).font = Font(bold=True)
         celula = meta.cell(row=linha, column=2, value=valor)
@@ -490,7 +530,34 @@ def relatorio_pagamento_excel(request, pk):
             celula.data_type = "s"
     meta.column_dimensions["A"].width = 24
     meta.column_dimensions["B"].width = 46
-    meta.cell(row=7, column=2).number_format = 'R$ #,##0.00'
+    for linha in (7, 9, 10):
+        meta.cell(row=linha, column=2).number_format = 'R$ #,##0.00'
+
+    # Terceira aba: conferência dos totais por obra, para malotes com várias obras.
+    resumo = wb.create_sheet("Resumo por obra")
+    resumo.sheet_view.showGridLines = False
+    por_obra = {}
+    for item in itens:
+        if not item.invalidado_em:
+            quantidade, valor = por_obra.get(item.obra_nome, (0, Decimal("0")))
+            por_obra[item.obra_nome] = (quantidade + 1, valor + item.valor)
+    for coluna, texto in enumerate(("Obra", "Pagamentos", "Valor"), 1):
+        celula = resumo.cell(row=1, column=coluna, value=texto)
+        celula.fill = PatternFill("solid", fgColor=azul)
+        celula.font = Font(bold=True, color=branco)
+    for linha, (obra, (quantidade, valor)) in enumerate(sorted(por_obra.items()), 2):
+        celula = resumo.cell(row=linha, column=1, value=obra or "Sem obra")
+        celula.data_type = "s"
+        resumo.cell(row=linha, column=2, value=quantidade)
+        resumo.cell(row=linha, column=3, value=valor).number_format = 'R$ #,##0.00'
+    ultima = len(por_obra) + 2
+    for coluna, valor in enumerate(("Total vigente", sum(q for q, _ in por_obra.values()), sum((v for _, v in por_obra.values()), Decimal("0"))), 1):
+        celula = resumo.cell(row=ultima, column=coluna, value=valor)
+        celula.font = Font(bold=True)
+        celula.border = Border(top=borda_fina)
+    resumo.cell(row=ultima, column=3).number_format = 'R$ #,##0.00'
+    for coluna, largura in (("A", 46), ("B", 14), ("C", 20)):
+        resumo.column_dimensions[coluna].width = largura
 
     buffer = BytesIO()
     wb.save(buffer)
@@ -510,12 +577,15 @@ def relatorio_pagamento_excel(request, pk):
     incluidos = 0
     with zipfile.ZipFile(pacote, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(f"{nome_seguro(relatorio.numero)}.xlsx", buffer.getvalue())
+        zf.writestr(f"{nome_seguro(relatorio.numero)}.pdf", gerar_pdf_malote(relatorio, itens, obra=obra_reemissao))
 
         instrucoes = [
             f"Relatório: {relatorio.numero}",
             f"Reemissão por obra: {obra_reemissao or 'Todas as obras'}",
             f"Itens neste pacote: {len(itens)}",
             f"Valor neste pacote: R$ {total_exportado:.2f}",
+            *([f"ATENÇÃO: {len(invalidados)} item(ns) perderam a validade depois da emissão e não devem ser pagos. Consulte a coluna Status."]
+              if invalidados else []),
             "",
             "A pasta DOCUMENTOS contém os anexos das Contas a Pagar e também os documentos herdados dos Pedidos de Compra vinculados.",
             "Cada subpasta é identificada por PEDIDO + CONTA + BENEFICIÁRIO para facilitar a rastreabilidade.",

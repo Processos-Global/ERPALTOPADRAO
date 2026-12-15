@@ -1,0 +1,3 @@
+<ol class="fin-etapas" aria-label="Etapas do pagamento">
+  {% for etapa in etapas %}<li {% if etapa.estado %}class="is-{{ etapa.estado }}"{% endif %} {% if etapa.estado == 'atual' %}aria-current="step"{% endif %}>{{ etapa.rotulo }}</li>{% endfor %}
+</ol>

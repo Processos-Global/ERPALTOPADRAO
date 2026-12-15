@@ -1,10 +1,13 @@
-﻿{% extends "financeiro/base_financeiro.html" %}
+{% extends "financeiro/base_financeiro.html" %}
 {% load financeiro_extras l10n static %}
 {% block financeiro_title %}Relatórios e indicadores{% endblock %}
+{% block fin_icone %}chart{% endblock %}
+{% block fin_titulo %}Indicadores{% endblock %}
+{% block fin_descricao %}Pagamentos, contas em aberto e pedidos contratados no período escolhido.{% endblock %}
+{% block fin_acoes %}{% include 'financeiro/_exportar.html' with tipo='indicadores' %}{% endblock %}
 {% block financeiro_content %}
-<header class="fin-head"><h1 class="fin-title">Relatórios e indicadores</h1>{% include 'financeiro/_exportar.html' with tipo='indicadores' %}</header>
-<nav class="fin-tabs" aria-label="Indicadores">
-  {% for codigo, rotulo in abas %}<a class="fin-btn" href="{% querystring aba=codigo %}" {% if aba == codigo %}aria-current="page"{% endif %}>{{ rotulo }}</a>{% endfor %}
+<nav class="fin-abas" aria-label="Indicadores">
+  {% for codigo, rotulo in abas %}<a href="{% querystring aba=codigo %}" {% if aba == codigo %}aria-current="page"{% endif %}>{{ rotulo }}</a>{% endfor %}
 </nav>
 <form class="fin-toolbar" method="get" data-local-submit-loading data-fin-catalogo-url="{% url 'financeiro:titulo_catalogo' %}">
   <input type="hidden" name="aba" value="{{ aba }}">
@@ -13,6 +16,7 @@
   <label class="fin-filter-field">Obras
     <select class="fin-control" name="obras" multiple>{% for obra in obras %}<option value="{{ obra.pk|unlocalize }}" {% if obra.pk in obras_ids %}selected{% endif %}>{{ obra.nome }}</option>{% endfor %}</select>
   </label>
+  <div class="fin-toolbar__actions"><button type="submit" class="fin-btn fin-btn--primary">Filtrar</button><a class="fin-btn" href="{% url 'financeiro:indicadores' %}?aba={{ aba }}">Limpar</a></div>
   <details class="fin-filter-more" {% if filtros.fornecedor or filtros.origem or filtros.classe or filtros.apropriacao %}open{% endif %}>
     <summary>Outros filtros</summary>
     <div class="fin-filter-more__campos">
@@ -22,9 +26,8 @@
       <label class="fin-filter-field">Origem<select class="fin-control" name="origem"><option value="">Todas</option>{% for codigo, rotulo in origens %}<option value="{{ codigo }}" {% if filtros.origem == codigo %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}</select></label>
     </div>
   </details>
-  <button type="submit" class="fin-btn fin-btn--primary">Filtrar</button>
 </form>
-{% if inicio > fim %}<p role="alert">A data final deve ser posterior ou igual ao início.</p>{% endif %}
+{% if inicio > fim %}<p class="fin-form-errors" role="alert">A data final deve ser posterior ou igual ao início.</p>{% endif %}
 
 {% if aba == 'geral' %}
   <div class="fin-kpis">
@@ -41,40 +44,39 @@
   </section>
   <section class="fin-section">
     <div class="fin-section__head"><h2>Saldo em aberto por origem</h2></div>
-    <div class="fin-table-wrap"><table class="fin-table"><thead><tr><th>Origem</th><th>Contas</th><th>Saldo</th></tr></thead>
-      <tbody>{% for linha in por_origem %}<tr><td>{{ linha.rotulo }}</td><td>{{ linha.quantidade }}</td><td>{{ linha.total|moeda_br }}</td></tr>{% empty %}<tr><td colspan="3">Nenhuma conta em aberto nesse período.</td></tr>{% endfor %}</tbody></table></div>
+    <div class="fin-table-wrap"><table class="fin-table"><thead><tr><th>Origem</th><th class="fin-money">Contas</th><th class="fin-money">Saldo</th></tr></thead>
+      <tbody>{% for linha in por_origem %}<tr><td>{{ linha.rotulo }}</td><td class="fin-money">{{ linha.quantidade }}</td><td class="fin-money">{{ linha.total|moeda_br }}</td></tr>{% empty %}<tr><td colspan="3" class="fin-empty">Nenhuma conta em aberto nesse período.</td></tr>{% endfor %}</tbody></table></div>
   </section>
   <section class="fin-section">
     <div class="fin-section__head"><h2>Pagamentos por mês</h2></div>
-    <div class="fin-table-wrap"><table class="fin-table"><thead><tr><th>Mês</th><th>Pagamentos</th><th>Valor efetivado</th></tr></thead>
-      <tbody>{% for linha in por_mes %}<tr><td>{{ linha.mes|date:"m/Y" }}</td><td>{{ linha.quantidade }}</td><td>{{ linha.total|moeda_br }}</td></tr>{% empty %}<tr><td colspan="3">Nenhum pagamento efetivado nesse período.</td></tr>{% endfor %}</tbody></table></div>
+    <div class="fin-table-wrap"><table class="fin-table"><thead><tr><th>Mês</th><th class="fin-money">Pagamentos</th><th class="fin-money">Valor efetivado</th></tr></thead>
+      <tbody>{% for linha in por_mes %}<tr><td>{{ linha.mes|date:"m/Y" }}</td><td class="fin-money">{{ linha.quantidade }}</td><td class="fin-money">{{ linha.total|moeda_br }}</td></tr>{% empty %}<tr><td colspan="3" class="fin-empty">Nenhum pagamento efetivado nesse período.</td></tr>{% endfor %}</tbody></table></div>
   </section>
 {% elif aba == 'obras' or aba == 'fornecedores' %}
   <section class="fin-section">
     <div class="fin-section__head"><h2>{% if aba == 'obras' %}Por obra{% else %}Por fornecedor{% endif %}</h2></div>
     <div class="fin-table-wrap"><table class="fin-table">
-      <thead><tr><th>{% if aba == 'obras' %}Obra{% else %}Fornecedor{% endif %}</th><th>Pago</th><th>Em aberto</th><th>Pedidos contratados</th>{% if aba == 'obras' %}<th>Pago por m²</th>{% endif %}</tr></thead>
+      <thead><tr><th>{% if aba == 'obras' %}Obra{% else %}Fornecedor{% endif %}</th><th class="fin-money">Pago</th><th class="fin-money">Em aberto</th><th class="fin-money">Pedidos contratados</th>{% if aba == 'obras' %}<th class="fin-money">Pago por m²</th>{% endif %}</tr></thead>
       <tbody>{% for linha in por_entidade %}<tr>
-        <td>{{ linha.nome }}</td><td>{{ linha.pago|moeda_br }}</td><td>{{ linha.aberto|moeda_br }}</td><td>{% if linha.contratado is not None %}{{ linha.contratado|moeda_br }}{% else %}—{% endif %}</td>
-        {% if aba == 'obras' %}<td>{% if linha.custo_m2 is not None %}{{ linha.custo_m2|moeda_br }}{% else %}—{% endif %}</td>{% endif %}
-      </tr>{% empty %}<tr><td colspan="5">Nenhum registro nesse período.</td></tr>{% endfor %}</tbody>
+        <td>{{ linha.nome }}</td><td class="fin-money">{{ linha.pago|moeda_br }}</td><td class="fin-money">{{ linha.aberto|moeda_br }}</td><td class="fin-money">{% if linha.contratado is not None %}{{ linha.contratado|moeda_br }}{% else %}—{% endif %}</td>
+        {% if aba == 'obras' %}<td class="fin-money">{% if linha.custo_m2 is not None %}{{ linha.custo_m2|moeda_br }}{% else %}—{% endif %}</td>{% endif %}
+      </tr>{% empty %}<tr><td colspan="5" class="fin-empty">Nenhum registro nesse período.</td></tr>{% endfor %}</tbody>
     </table></div>
   </section>
 {% else %}
   <section class="fin-section">
     <div class="fin-section__head"><h2>Pagamentos por classe</h2></div>
-    <div class="fin-table-wrap"><table class="fin-table"><thead><tr><th>Classe</th><th>Pagamentos</th><th>Valor</th></tr></thead>
-      <tbody>{% for linha in por_classe %}<tr><td>{{ linha.titulo__plano_financeiro__pai__nome|default:"Sem classe pai" }}</td><td>{{ linha.quantidade }}</td><td>{{ linha.total|moeda_br }}</td></tr>{% empty %}<tr><td colspan="3">Nenhum pagamento registrado nesse período.</td></tr>{% endfor %}</tbody></table></div>
+    <div class="fin-table-wrap"><table class="fin-table"><thead><tr><th>Classe</th><th class="fin-money">Pagamentos</th><th class="fin-money">Valor</th></tr></thead>
+      <tbody>{% for linha in por_classe %}<tr><td>{{ linha.titulo__plano_financeiro__pai__nome|default:"Sem classe pai" }}</td><td class="fin-money">{{ linha.quantidade }}</td><td class="fin-money">{{ linha.total|moeda_br }}</td></tr>{% empty %}<tr><td colspan="3" class="fin-empty">Nenhum pagamento registrado nesse período.</td></tr>{% endfor %}</tbody></table></div>
   </section>
   <section class="fin-section">
     <div class="fin-section__head"><h2>Pagamentos por apropriação</h2></div>
-    <div class="fin-table-wrap"><table class="fin-table"><thead><tr><th>Apropriação</th><th>Pagamentos</th><th>Valor</th></tr></thead>
-      <tbody>{% for linha in por_apropriacao %}<tr><td>{{ linha.titulo__plano_financeiro__nome|default:"Sem apropriação" }}</td><td>{{ linha.quantidade }}</td><td>{{ linha.total|moeda_br }}</td></tr>{% empty %}<tr><td colspan="3">Nenhum pagamento registrado nesse período.</td></tr>{% endfor %}</tbody></table></div>
+    <div class="fin-table-wrap"><table class="fin-table"><thead><tr><th>Apropriação</th><th class="fin-money">Pagamentos</th><th class="fin-money">Valor</th></tr></thead>
+      <tbody>{% for linha in por_apropriacao %}<tr><td>{{ linha.titulo__plano_financeiro__nome|default:"Sem apropriação" }}</td><td class="fin-money">{{ linha.quantidade }}</td><td class="fin-money">{{ linha.total|moeda_br }}</td></tr>{% empty %}<tr><td colspan="3" class="fin-empty">Nenhum pagamento registrado nesse período.</td></tr>{% endfor %}</tbody></table></div>
   </section>
 {% endif %}
 <nav class="fin-tabs" aria-label="Outros relatórios">
   <a class="fin-btn" href="{% url 'financeiro:gastos' %}">Gastos</a>
   <a class="fin-btn" href="{% url 'financeiro:analises' %}">Análises históricas</a>
 </nav>
-<script defer src="{% static 'js/financeiro-catalogo.js' %}"></script>
 {% endblock %}

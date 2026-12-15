@@ -1,47 +1,47 @@
-﻿{% extends "financeiro/base_financeiro.html" %}
-{% load financeiro_extras %}
-{% block financeiro_title %}Pagamentos{% endblock %}
+{% extends "financeiro/base_financeiro.html" %}
+{% load financeiro_extras l10n %}
+{% block financeiro_title %}Pagamentos realizados{% endblock %}
+{% block fin_icone %}wallet{% endblock %}
+{% block fin_titulo %}{% if por_titulo %}Pagamentos a executar{% else %}Pagamentos realizados{% endif %}{% endblock %}
+{% block fin_descricao %}{% if aba == 'disponiveis' %}Contas aprovadas, ainda sem pagamento confirmado.{% elif aba == 'programados' %}Contas aprovadas com data de pagamento programada.{% elif aba == 'estornos' %}Pagamentos desfeitos, com a data e o registro original.{% else %}Pagamentos confirmados, pela data efetiva.{% endif %}{% endblock %}
+{% block fin_acoes %}{% include 'financeiro/_exportar.html' with tipo='pagamentos' %}{% endblock %}
 {% block financeiro_content %}
-<header class="fin-head"><h1 class="fin-title">Pagamentos</h1>{% include 'financeiro/_exportar.html' with tipo='pagamentos' %}</header>
 {% include 'financeiro/_abas_pagamentos.html' %}
-<section class="fin-section">
-  {% if not por_titulo %}
-    <form method="get" class="fin-toolbar" data-local-submit-loading>
-      <input type="hidden" name="aba" value="{{ aba }}">
-      {% for chave, valor in request.GET.items %}{% if chave == 'obra' or chave == 'fornecedor' or chave == 'classe' or chave == 'apropriacao' or chave == 'origem' or chave == 'excluir_cancelados' %}<input type="hidden" name="{{ chave }}" value="{{ valor }}">{% endif %}{% endfor %}
-      {% if request.GET.periodo == 'intervalo' %}<span>Período de {{ request.GET.inicio }} a {{ request.GET.fim }}</span>{% endif %}
-      <label>Mês {% if aba == 'estornos' %}do estorno{% else %}do pagamento{% endif %}<input class="fin-control" name="mes" type="month" value="{{ mes_filtro }}"></label>
-      <button class="fin-btn" type="submit">Filtrar</button>
-      {% if aba == 'estornos' %}<strong>Estornado {{ total_estornado|moeda_br }}</strong>{% else %}<strong>Efetivado {{ total_pago|moeda_br }}</strong>{% endif %}
-    </form>
-  {% endif %}
+{% if not por_titulo %}
+<form method="get" class="fin-toolbar" aria-label="Filtros de pagamentos" data-local-submit-loading>
+  <input type="hidden" name="aba" value="{{ aba }}">
+  {% for chave, valor in request.GET.items %}{% if chave == 'obra' or chave == 'fornecedor' or chave == 'classe' or chave == 'apropriacao' or chave == 'origem' or chave == 'excluir_cancelados' %}<input type="hidden" name="{{ chave }}" value="{{ valor }}">{% endif %}{% endfor %}
+  <label class="fin-filter-field">Mês {% if aba == 'estornos' %}do estorno{% else %}do pagamento{% endif %}<input class="fin-control" name="mes" type="month" value="{{ mes_filtro }}"></label>
+  <div class="fin-toolbar__actions"><button class="fin-btn fin-btn--primary" type="submit">Filtrar</button><a class="fin-btn" href="{% url 'financeiro:pagamentos' %}?aba={{ aba }}">Limpar</a></div>
+</form>
+{% endif %}
+<section class="fin-section" aria-label="Resultados">
+  <div class="fin-section__head"><p class="fin-resumo"><span><strong>{{ page_obj.paginator.count }}</strong> registro{{ page_obj.paginator.count|pluralize }}</span>
+    {% if not por_titulo %}{% if aba == 'estornos' %}<span>Estornado <strong>{{ total_estornado|moeda_br }}</strong></span>{% else %}<span>Efetivado <strong>{{ total_pago|moeda_br }}</strong></span>{% endif %}{% if request.GET.periodo == 'intervalo' %}<span>Período de {{ periodo_inicio|date:"d/m/Y" }} a {{ periodo_fim|date:"d/m/Y" }}</span>{% endif %}{% endif %}</p></div>
   <div class="fin-table-wrap">
-    <table class="fin-table">
+    <table class="fin-table fin-table--cartoes">
       {% if por_titulo %}
-        <thead><tr><th>Código FIN</th><th>Beneficiário</th><th>Obra</th><th>Vencimento</th>{% if aba == 'programados' %}<th>Data programada</th>{% endif %}<th>Valor</th><th>Ações</th></tr></thead>
+        <thead><tr><th scope="col">Conta</th><th scope="col">Fornecedor</th><th scope="col">Obra</th><th scope="col">Vencimento</th>{% if aba == 'programados' %}<th scope="col">Data programada</th>{% endif %}<th scope="col" class="fin-money">Valor</th><th scope="col" class="fin-col-acoes">Ação</th></tr></thead>
         <tbody>{% for titulo in page_obj %}
-          <tr><td><a href="{% url 'financeiro:titulo_detalhe' titulo.pk %}?retorno={{ request.get_full_path|urlencode:'' }}">{{ titulo.numero }}</a></td><td>{{ titulo.beneficiario_exibicao }}</td><td>{{ titulo.obra.nome|default:"—" }}</td>
-            <td>{{ titulo.vencimento|date:"d/m/Y"|default:"—" }}</td>{% if aba == 'programados' %}<td>{{ titulo.programacao_pagamento.data_programada|date:"d/m/Y" }}</td>{% endif %}
-            <td>{{ titulo.saldo_aberto|moeda_br }}</td><td>{% if pode_pagar %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:pagamento_novo' titulo.pk %}">Programar ou pagar</a>{% else %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:titulo_detalhe' titulo.pk %}?retorno={{ request.get_full_path|urlencode:'' }}">Detalhar</a>{% endif %}</td>
-          </tr>
-        {% empty %}<tr><td colspan="{% if aba == 'programados' %}7{% else %}6{% endif %}" class="fin-empty">Nenhuma conta nesta etapa.</td></tr>{% endfor %}</tbody>
+          <tr><td data-rotulo="Conta" class="fin-date"><a href="{% url 'financeiro:titulo_detalhe' titulo.pk %}?retorno={{ request.get_full_path|urlencode:'' }}">{{ titulo.numero }}</a></td><td data-rotulo="Fornecedor" class="fin-main-cell">{{ titulo.beneficiario_exibicao }}</td><td data-rotulo="Obra">{{ titulo.obra.nome|default:"—" }}</td>
+            <td data-rotulo="Vencimento" class="fin-date">{{ titulo.vencimento|date:"d/m/Y"|default:"—" }}</td>{% if aba == 'programados' %}<td data-rotulo="Programada" class="fin-date">{{ titulo.programacao_pagamento.data_programada|date:"d/m/Y" }}</td>{% endif %}
+            <td data-rotulo="Valor" class="fin-money">{{ titulo.saldo_aberto|moeda_br }}</td><td data-rotulo="" class="fin-col-acoes">{% if pode_pagar %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:pagamento_novo' titulo.pk %}">Programar ou pagar</a>{% else %}<a class="fin-btn fin-btn--sm" href="{% url 'financeiro:titulo_detalhe' titulo.pk %}?retorno={{ request.get_full_path|urlencode:'' }}">Detalhar</a>{% endif %}</td></tr>
+        {% empty %}<tr><td colspan="7" class="fin-empty"><strong>Nenhuma conta nesta etapa</strong>As contas aparecem aqui depois de aprovadas.</td></tr>{% endfor %}</tbody>
       {% else %}
-        <thead><tr><th>Data efetiva</th>{% if aba == 'estornos' %}<th>Data do estorno</th>{% endif %}<th>Beneficiário</th><th>Obra</th><th>Forma</th><th>Valor</th><th>Ações</th></tr></thead>
+        <thead><tr><th scope="col">Data efetiva</th>{% if aba == 'estornos' %}<th scope="col">Data do estorno</th>{% endif %}<th scope="col">Fornecedor</th><th scope="col">Obra</th><th scope="col">Forma</th><th scope="col">Registrado por</th><th scope="col" class="fin-money">Valor</th><th scope="col" class="fin-col-acoes">Ações</th></tr></thead>
         <tbody>{% for pagamento in page_obj %}
-          <tr><td>{{ pagamento.data_pagamento|date:"d/m/Y" }}</td>{% if aba == 'estornos' %}<td>{{ pagamento.estornado_em|date:"d/m/Y H:i"|default:"—" }}</td>{% endif %}
-            <td><a href="{% url 'financeiro:titulo_detalhe' pagamento.titulo_id %}?retorno={{ request.get_full_path|urlencode:'' }}">{{ pagamento.titulo.numero }}</a> · {{ pagamento.titulo.beneficiario_exibicao }}</td>
-            <td>{{ pagamento.titulo.obra.nome|default:"—" }}</td><td>{{ pagamento.get_forma_display }}{% if aba == 'historico' %} · {{ pagamento.get_status_display }}{% endif %}</td>
-            <td>{{ pagamento.valor|moeda_br }}</td><td>
-              {% if pagamento.comprovante %}<a class="fin-btn fin-btn--sm" data-download href="{% url 'financeiro:baixar_comprovante_pagamento' pagamento.pk %}">Comprovante</a>{% endif %}
-              {% if pode_pagar and pagamento.status == 'EFETIVADO' %}<details><summary>Estornar</summary>
-                <form method="post" action="{% url 'financeiro:pagamento_estornar' pagamento.pk %}">{% csrf_token %}
-                  <label>Motivo <input class="fin-control" name="motivo" maxlength="400" required></label>
-                  <button type="submit" class="fin-btn fin-btn--danger">Confirmar estorno</button>
-                </form>
-              </details>{% endif %}
-            </td>
-          </tr>
-        {% empty %}<tr><td colspan="{% if aba == 'estornos' %}7{% else %}6{% endif %}" class="fin-empty">Nenhum pagamento nesse recorte.</td></tr>{% endfor %}</tbody>
+          <tr><td data-rotulo="Data" class="fin-date">{{ pagamento.data_pagamento|date:"d/m/Y" }}</td>{% if aba == 'estornos' %}<td data-rotulo="Estorno" class="fin-date">{{ pagamento.estornado_em|date:"d/m/Y H:i"|default:"—" }}</td>{% endif %}
+            <td data-rotulo="Fornecedor" class="fin-main-cell"><div><strong>{{ pagamento.titulo.beneficiario_exibicao }}</strong><small><a href="{% url 'financeiro:titulo_detalhe' pagamento.titulo_id %}?retorno={{ request.get_full_path|urlencode:'' }}">{{ pagamento.titulo.numero }}</a></small></div></td>
+            <td data-rotulo="Obra">{{ pagamento.titulo.obra.nome|default:"—" }}</td><td data-rotulo="Forma">{{ pagamento.get_forma_display }}{% if aba == 'historico' %} · {{ pagamento.get_status_display }}{% endif %}</td><td data-rotulo="Registrado por">{{ pagamento.registrado_por|nome_usuario }}</td>
+            <td data-rotulo="Valor" class="fin-money">{{ pagamento.valor|moeda_br }}</td><td data-rotulo="" class="fin-col-acoes"><div class="fin-acoes-linha">
+              {% if pagamento.comprovante %}<a class="fin-btn fin-btn--sm" data-documento="{{ pagamento.comprovante.name }}" href="{% url 'financeiro:baixar_comprovante_pagamento' pagamento.pk %}" target="_blank" rel="noopener">Comprovante</a>{% endif %}
+              {% if pode_pagar and pagamento.status == 'EFETIVADO' %}<button class="fin-btn fin-btn--sm" type="button" data-abrir-dialogo="estorno-{{ pagamento.pk|unlocalize }}">Estornar</button>
+                <dialog class="fin-dialogo" id="estorno-{{ pagamento.pk|unlocalize }}" aria-labelledby="t-estorno-{{ pagamento.pk|unlocalize }}"><form method="post" action="{% url 'financeiro:pagamento_estornar' pagamento.pk %}">{% csrf_token %}
+                  <div class="fin-dialogo__head"><h2 id="t-estorno-{{ pagamento.pk|unlocalize }}">Estornar pagamento</h2></div>
+                  <div class="fin-dialogo__body"><p>{{ pagamento.titulo.beneficiario_exibicao }}, {{ pagamento.valor|moeda_br }}. O registro original permanece no histórico.</p><div class="fin-field"><label for="motivo-{{ pagamento.pk|unlocalize }}">Motivo</label><input class="fin-control" id="motivo-{{ pagamento.pk|unlocalize }}" name="motivo" maxlength="400" required></div></div>
+                  <div class="fin-dialogo__acoes"><button class="fin-btn" type="button" data-fechar-dialogo>Voltar</button><button type="submit" class="fin-btn fin-btn--danger">Confirmar estorno</button></div></form></dialog>{% endif %}
+            </div></td></tr>
+        {% empty %}<tr><td colspan="8" class="fin-empty"><strong>Nenhum pagamento neste recorte</strong>Escolha outro mês ou limpe os filtros.</td></tr>{% endfor %}</tbody>
       {% endif %}
     </table>
   </div>

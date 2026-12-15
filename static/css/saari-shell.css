@@ -107,6 +107,7 @@
 .saari-submenu-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .saari-submenu { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--saari-motion) ease; }
 .saari-sidebar-group.is-open .saari-submenu { grid-template-rows: 1fr; }
+.saari-submenu__label { display: block; padding: .7rem .6rem .25rem; color: var(--saari-sidebar-muted); font-size: .72rem; font-weight: 600; opacity: .85; }
 .saari-submenu__links {
     min-height: 0;
     overflow: hidden;

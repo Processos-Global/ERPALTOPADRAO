@@ -15,14 +15,16 @@ from usuarios.models import ModuloSistema, NivelPermissao, PermissaoFinanceiro, 
 
 
 class NavegacaoFinanceiraTests(TestCase):
-    def test_sete_areas_principais_e_acao_separada(self):
+    def test_seis_areas_do_fluxo_e_consultas_separadas(self):
         self.client.force_login(get_user_model().objects.create_superuser('financeiro-nav-admin'))
         resposta = self.client.get(reverse('financeiro:dashboard'))
         navegacao = resposta.content.decode().split('id="fin-subnav"', 1)[1].split('</nav>', 1)[0]
-        rotas = ('dashboard', 'titulos', 'aprovacoes', 'pagamentos', 'previsoes', 'indicadores', 'plano_financeiro')
+        rotas = ('dashboard', 'conferencia', 'aprovacoes', 'titulos', 'relatorios_pagamento', 'pagamentos')
         self.assertEqual(findall(r'href="([^"]+)"', navegacao), [reverse(f'financeiro:{rota}') for rota in rotas])
-        self.assertContains(resposta, 'Nova solicitação')
-        self.assertNotContains(resposta, reverse('financeiro:liberacoes'))
+        self.assertContains(resposta, 'Nova solicitação avulsa')
+        apoio = resposta.content.decode().split('aria-label="Consultas e cadastros do Financeiro"', 1)[1].split('</nav>', 1)[0]
+        for rota in ('compromissos', 'previsoes', 'indicadores', 'plano_financeiro'):
+            self.assertIn(reverse(f'financeiro:{rota}'), apoio)
 
     def test_aprovador_granular_recebe_apenas_a_area_permitida(self):
         usuario = get_user_model().objects.create_user('financeiro-nav-aprovacao')
@@ -42,7 +44,7 @@ class NavegacaoFinanceiraTests(TestCase):
         self.assertNotContains(resposta, reverse('financeiro:plano_financeiro'))
         self.assertNotContains(resposta, reverse('financeiro:aprovacoes'))
 
-    def test_solicitacao_de_compra_exibe_origem_divergencia_e_preparacao(self):
+    def test_conta_de_compra_exibe_origem_etapa_e_conferencia(self):
         self.client.force_login(get_user_model().objects.create_superuser('financeiro-nav-solicitacao'))
         titulo = TituloPagar.objects.create(
             numero='FIN-ORIGEM', descricao='Materiais recebidos para a fachada',
@@ -50,10 +52,10 @@ class NavegacaoFinanceiraTests(TestCase):
             status=TituloPagar.Status.PREVISTA, valor_original='42.16',
         )
         resposta = self.client.get(reverse('financeiro:titulos'))
-        self.assertContains(resposta, '<td>Compras</td>', html=True)
+        self.assertContains(resposta, '<td data-rotulo="Origem"><div>Compras</div></td>', html=True)
         self.assertContains(resposta, 'Materiais recebidos para a fachada')
-        self.assertContains(resposta, '<span class="fin-badge fin-badge--danger">Divergência</span>', html=True)
-        self.assertContains(resposta, reverse('financeiro:titulo_editar', args=[titulo.pk]))
+        self.assertContains(resposta, '<span class="fin-badge fin-badge--info">Em conferência</span>', html=True)
+        self.assertContains(resposta, reverse('financeiro:conferencia_detalhe', args=[titulo.pk]))
 
     def test_historico_reavalia_somente_pendencia_automatica_e_preserva_acao_legada(self):
         self.client.force_login(get_user_model().objects.create_superuser('financeiro-nav-historico'))
@@ -92,11 +94,12 @@ class NavegacaoFinanceiraTests(TestCase):
             titulo = TituloPagar.objects.create(numero=codigo, descricao=codigo, vencimento=data, status=status, valor_original=valor)
             if status == TituloPagar.Status.PAGO:
                 Pagamento.objects.create(titulo=titulo, data_pagamento=hoje, valor=valor)
-        resposta = self.client.get(reverse('financeiro:dashboard'))
-        self.assertEqual(resposta.context['total_hoje'], Decimal('50.00'))
-        self.assertEqual(resposta.context['total_disponivel'], Decimal('100.00'))
-        self.assertEqual(resposta.context['total_vencido'], Decimal('70.00'))
-        self.assertEqual(resposta.context['pagos_mes'], Decimal('25.00'))
+        resposta = self.client.get(reverse('financeiro:dashboard'), {'periodo': 'hoje'})
+        indicadores = resposta.context['indicadores']
+        self.assertEqual(indicadores['a_vencer'], {'valor': Decimal('50.00'), 'quantidade': 2})
+        self.assertEqual(indicadores['aprovado'], {'valor': Decimal('190.00'), 'quantidade': 3})
+        self.assertEqual(indicadores['vencido'], {'valor': Decimal('70.00'), 'quantidade': 1})
+        self.assertEqual(indicadores['pago'], {'valor': Decimal('25.00'), 'quantidade': 1})
         self.assertEqual({t.numero for t in resposta.context['agenda']}, {'FIN-HOJE', 'FIN-APROVADO'})
 
     def test_central_filtra_origem_legada_e_mes_e_compartilha_agenda(self):
@@ -129,8 +132,8 @@ class NavegacaoFinanceiraTests(TestCase):
         filtros = {'obra': obra.pk, 'fornecedor': fornecedor.pk, 'periodo': 'intervalo',
                    'inicio': hoje.isoformat(), 'fim': hoje.isoformat()}
         resposta = self.client.get(reverse('financeiro:dashboard'), filtros)
-        self.assertEqual(resposta.context['total_hoje'], Decimal('50.20'))
-        self.assertEqual(resposta.context['pagos_mes'], Decimal('70.10'))
+        self.assertEqual(resposta.context['indicadores']['a_vencer']['valor'], Decimal('50.20'))
+        self.assertEqual(resposta.context['indicadores']['pago']['valor'], Decimal('70.10'))
         self.assertEqual([titulo.numero for titulo in resposta.context['agenda']], ['DASH-ABERTO-1'])
         filtro_pago = {**filtros, 'aba': 'efetivados'}
         pagamentos = self.client.get(reverse('financeiro:pagamentos'), filtro_pago)

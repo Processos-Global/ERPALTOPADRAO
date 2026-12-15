@@ -22,7 +22,7 @@ class MalotePorObraTest(TestCase):
         titulo = TituloPagar.objects.create(
             numero=numero, descricao="Obrigação sintética", beneficiario_nome="Fornecedor sintético",
             status=TituloPagar.Status.APROVADO, origem=origem, obra=obra, ciclo_aprovacao=1,
-            vencimento=timezone.localdate(), valor_original=Decimal("42.55"),
+            vencimento=timezone.localdate(), valor_original=Decimal("42.55"), meio_pagamento="BOLETO",
         )
         return AprovacaoTituloFinanceiro.objects.create(
             titulo=titulo, ciclo=1, decisao=AprovacaoTituloFinanceiro.Decisao.APROVADO, usuario=self.usuario,
@@ -35,20 +35,22 @@ class MalotePorObraTest(TestCase):
             **{f"meio_{aprovacao.pk}": "BOLETO" for aprovacao in aprovacoes},
         })
 
-    def test_malote_rejeita_obras_diferentes_e_preserva_avulsa_e_compra_na_mesma_obra(self):
+    def test_malote_reune_obras_diferentes_avulsas_e_compras_sem_repetir_conta(self):
         avulsa = self.criar_aprovacao("MAL-1", self.obra)
         compra = self.criar_aprovacao("MAL-2", self.obra, TituloPagar.Origem.COMPRA)
         outra = self.criar_aprovacao("MAL-3", self.outra)
         administrativo = self.criar_aprovacao("MAL-4", None)
 
-        self.emitir(avulsa, outra)
-        self.emitir(avulsa, administrativo)
-        self.assertFalse(RelatorioPagamento.objects.exists())
-        self.emitir(avulsa, compra)
+        self.emitir(avulsa, compra, outra)
         malote = RelatorioPagamento.objects.get()
-        self.assertEqual(malote.valor_total, Decimal("85.10"))
-        self.assertEqual(set(malote.itens.values_list("titulo_id", flat=True)), {avulsa.titulo_id, compra.titulo_id})
+        self.assertEqual(malote.valor_total, Decimal("127.65"))
+        self.assertEqual(
+            set(malote.itens.values_list("titulo_id", flat=True)), {avulsa.titulo_id, compra.titulo_id, outra.titulo_id},
+        )
         self.assertFalse(Pagamento.objects.exists())
+        # Uma seleção com conta já emitida é recusada por inteiro.
+        self.emitir(outra, administrativo)
+        self.assertEqual(RelatorioPagamento.objects.count(), 1)
         self.emitir(administrativo)
         self.assertEqual(RelatorioPagamento.objects.count(), 2)
 

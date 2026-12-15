@@ -1,0 +1,21 @@
+{% load financeiro_extras %}
+<div class="fin-table-wrap">
+  <table class="fin-table fin-table--compacta fin-table--cartoes">
+    <thead><tr><th scope="col">Parcela</th><th scope="col">Conta</th><th scope="col">Vencimento</th><th scope="col">Situação</th><th scope="col" class="fin-money">Valor</th></tr></thead>
+    <tbody>{% for conta in relacionadas %}
+      <tr {% if conta.pk == titulo.pk %}aria-current="true"{% endif %}>
+        <td data-rotulo="Parcela">{{ conta.rotulo_parcela }}{% if conta.pk == titulo.pk %} <span class="fin-muted">(esta)</span>{% endif %}</td>
+        <td data-rotulo="Conta" class="fin-date">{% if conta.pk == titulo.pk %}{{ conta.numero }}{% else %}<a href="{% url 'financeiro:titulo_detalhe' conta.pk %}">{{ conta.numero }}</a>{% endif %}</td>
+        <td data-rotulo="Vencimento" class="fin-date">{{ conta.vencimento|date:"d/m/Y"|default:"A definir" }}</td>
+        <td data-rotulo="Situação"><span class="fin-badge fin-badge--{{ conta.status|status_fin_classe }}">{{ conta.get_status_display }}</span></td>
+        <td data-rotulo="Valor" class="fin-money">{{ conta.valor_liquido|moeda_br }}</td>
+      </tr>{% empty %}<tr><td colspan="5" class="fin-empty">Esta conta não possui outras parcelas.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if relacionadas and pedidos %}
+<div class="fin-section__body">
+  <p class="fin-resumo"><span>Soma das parcelas <strong>{{ total_parcelas|moeda_br }}</strong></span><span>Total contratado <strong>{{ contratado|moeda_br }}</strong></span>
+    {% if diferenca_parcelas %}<span class="fin-danger-text">Diferença <strong>{{ diferenca_parcelas|moeda_br }}</strong></span>{% else %}<span>Sem diferença</span>{% endif %}</p>
+</div>
+{% endif %}

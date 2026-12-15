@@ -1,17 +1,20 @@
 {% extends "financeiro/base_financeiro.html" %}
 {% load financeiro_extras l10n %}
 {% block financeiro_title %}Compromissos{% endblock %}
+{% block fin_icone %}cart{% endblock %}
+{% block fin_titulo %}Compromissos{% endblock %}
+{% block fin_descricao %}Pedidos e contratos assinados, com o que já virou conta, foi aprovado e foi pago.{% endblock %}
+{% block fin_acoes %}{% include 'financeiro/_exportar.html' with tipo='compromissos' %}{% endblock %}
 {% block financeiro_content %}
-<header class="fin-head"><h1 class="fin-title">Compromissos</h1>{% include 'financeiro/_exportar.html' with tipo='compromissos' %}</header>
 
-<nav class="fin-tabs" aria-label="Compromissos">
+<nav class="fin-abas" aria-label="Compromissos">
   {% url 'financeiro:compromissos' as compromissos_url %}
   {% url 'financeiro:liberacoes' as liberacoes_url %}
-  <a class="fin-btn" href="{{ compromissos_url }}{% querystring aba='pedidos' status=None page=None page_contratos=None %}" {% if aba == 'pedidos' %}aria-current="page"{% endif %}>Pedidos</a>
-  <a class="fin-btn" href="{{ compromissos_url }}{% querystring aba='contratos' status=None page=None page_contratos=None %}" {% if aba == 'contratos' %}aria-current="page"{% endif %}>Contratos</a>
+  <a href="{{ compromissos_url }}{% querystring aba='pedidos' status=None page=None page_contratos=None %}" {% if aba == 'pedidos' %}aria-current="page"{% endif %}>Pedidos</a>
+  <a href="{{ compromissos_url }}{% querystring aba='contratos' status=None page=None page_contratos=None %}" {% if aba == 'contratos' %}aria-current="page"{% endif %}>Contratos</a>
 </nav>
 
-<form method="get" data-local-submit-loading class="fin-toolbar fin-toolbar--compact">
+<form method="get" data-local-submit-loading class="fin-toolbar">
   <input type="hidden" name="aba" value="{{ aba }}">
   <div class="fin-filter-field">
     <label for="comp-obra">Obra</label>
@@ -47,22 +50,22 @@
 </form>
 
 {% if aba == 'pedidos' %}
-<div class="fin-kpis">
+<div class="fin-kpis fin-kpis--etapas">
   <div class="fin-kpi"><span>Contratado</span><strong>{{ totais.contratado|moeda_br }}</strong><small>{{ totais.valor_vigente|moeda_br }} vigente</small></div>
   <div class="fin-kpi"><span>Materiais recebidos</span><strong>{{ totais.recebido_identificado|moeda_br }}</strong><small>{{ totais.valor_documentado|moeda_br }} em notas anexadas</small></div>
-  <div class="fin-kpi"><span>Recebido aguardando aprovação</span><strong>{{ totais.recebido_aguardando_aprovacao|moeda_br }}</strong></div>
+  <div class="fin-kpi"><span>Em conferência ou aprovação</span><strong>{{ totais.em_conferencia_ou_aprovacao|moeda_br }}</strong></div>
   <div class="fin-kpi"><span>Aprovado a pagar</span><strong>{{ totais.aprovado_a_pagar|moeda_br }}</strong></div>
   <div class="fin-kpi"><span>Pago</span><strong>{{ totais.pago_efetivado|moeda_br }}</strong></div>
   <div class="fin-kpi"><span>Saldo a pagar</span><strong>{{ totais.saldo_financeiro|moeda_br }}</strong><small>{{ totais.saldo_cancelado|moeda_br }} de materiais cancelados</small></div>
 </div>
 <section class="fin-section" aria-label="Pedidos contratados">
   <div class="fin-section__body--flush fin-table-wrap">
-    <table class="fin-table">
-      <thead><tr><th>Pedido</th><th>Fornecedor / obra</th><th>Situação</th><th>Contratado</th><th>Recebimento</th><th>Aguardando aprovação</th><th>Aprovado a pagar</th><th>Pago</th><th>Saldo a pagar</th></tr></thead>
+    <table class="fin-table fin-table--grade fin-table--valores">
+      <thead><tr><th>Pedido</th><th>Fornecedor / obra</th><th>Situação</th><th class="fin-money">Contratado</th><th class="fin-money">Recebimento</th><th class="fin-money">Em conferência ou aprovação</th><th class="fin-money">Aprovado a pagar</th><th class="fin-money">Pago</th><th class="fin-money">Saldo a pagar</th></tr></thead>
       <tbody>
       {% for pedido in pagina %}
         <tr>
-          <td class="fin-main-cell"><strong>{{ pedido.numero }}</strong><small>{{ pedido.processo.numero }}</small>
+          <td class="fin-main-cell"><strong class="fin-codigo">{{ pedido.numero }}</strong><small>{{ pedido.processo.numero }}</small>
             {% if pedido.tem_registros_financeiros %}<a class="fin-table-link" href="{{ liberacoes_url }}?pedido={{ pedido.pk|unlocalize }}">Registros financeiros</a>{% endif %}
           </td>
           <td>{{ pedido.fornecedor.nome_exibicao }}<small>{{ pedido.obra.nome }}</small></td>
@@ -84,7 +87,7 @@
             {% if pedido.itens_recebidos_sem_valor %}<small>{{ pedido.itens_recebidos_sem_valor }} item(ns) sem valor</small>{% endif %}
             {% if pedido.saldo_receber %}<small>{{ pedido.saldo_receber|moeda_br }} em materiais a receber</small>{% endif %}
           </td>
-          <td class="fin-money">{{ pedido.recebido_aguardando_aprovacao|moeda_br }}</td>
+          <td class="fin-money">{{ pedido.em_conferencia_ou_aprovacao|moeda_br }}</td>
           <td class="fin-money">{{ pedido.aprovado_a_pagar|moeda_br }}</td>
           <td class="fin-money">{{ pedido.pago_efetivado|moeda_br }}</td>
           <td class="fin-money">{{ pedido.saldo_financeiro|moeda_br }}
@@ -102,7 +105,7 @@
 <section class="fin-section" aria-label="Contratos assinados">
   <div class="fin-section__body--flush fin-table-wrap">
     <table class="fin-table">
-      <thead><tr><th>Contrato</th><th>Obra</th><th>Fornecedor</th><th>Processo</th><th>Assinado em</th><th>Contratado</th></tr></thead>
+      <thead><tr><th>Contrato</th><th>Obra</th><th>Fornecedor</th><th>Processo</th><th>Assinado em</th><th class="fin-money">Contratado</th></tr></thead>
       <tbody>
       {% for contrato in pagina %}
         <tr><td>{{ contrato.numero }}</td><td>{{ contrato.obra.nome }}</td><td>{{ contrato.fornecedor.nome_exibicao }}</td><td>{{ contrato.processo.numero|default:'—' }}</td><td>{{ contrato.assinado_em|date:'d/m/Y'|default:'—' }}</td><td class="fin-money">{{ contrato.valor_total|moeda_br }}</td></tr>
@@ -112,11 +115,5 @@
   </div>
 </section>
 {% endif %}
-{% if pagina.has_other_pages %}
-<nav aria-label="Paginação" class="fin-tabs">
-  {% if pagina.has_previous %}<a class="fin-btn" href="{% querystring page=pagina.previous_page_number page_contratos=None %}">Anterior</a>{% endif %}
-  <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
-  {% if pagina.has_next %}<a class="fin-btn" href="{% querystring page=pagina.next_page_number page_contratos=None %}">Próxima</a>{% endif %}
-</nav>
-{% endif %}
+{% include 'financeiro/_paginacao.html' with page_obj=pagina %}
 {% endblock %}

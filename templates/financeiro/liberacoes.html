@@ -1,10 +1,13 @@
 {% extends "financeiro/base_financeiro.html" %}
 {% load financeiro_extras l10n %}
 {% block financeiro_title %}Histórico financeiro de compras{% endblock %}
+{% block fin_icone %}book{% endblock %}
+{% block fin_titulo %}Histórico financeiro de compras{% endblock %}
+{% block fin_descricao %}Registros do fluxo anterior, por recebimento ou liberação. Novas contas são geradas na emissão do pedido.{% endblock %}
+{% block fin_acoes %}{% include 'financeiro/_exportar.html' with tipo='liberacoes' %}{% endblock %}
 {% block financeiro_content %}
-<header class="fin-head"><h1 class="fin-title">Histórico financeiro de compras</h1>{% include 'financeiro/_exportar.html' with tipo='liberacoes' %}</header>
 {% url 'financeiro:liberacoes' as liberacoes_url %}
-  <form method="get" data-local-submit-loading class="fin-toolbar fin-toolbar--compact">
+  <form method="get" data-local-submit-loading class="fin-toolbar">
     <div class="fin-filter-field"><label for="lib-status">Situação</label><select id="lib-status" name="status" class="fin-control"><option value="">Todas</option>{% for valor,rotulo in status_choices %}<option value="{{ valor }}" {% if status_filtro == valor %}selected{% endif %}>{{ rotulo }}</option>{% endfor %}</select></div>
     <div class="fin-filter-field"><label for="lib-obra">Obra</label><select id="lib-obra" name="obra" class="fin-control"><option value="">Todas</option>{% for obra in obras %}<option value="{{ obra.pk|unlocalize }}" {% if obra_filtro == obra.pk|stringformat:"s" %}selected{% endif %}>{{ obra.nome }}</option>{% endfor %}</select></div>
     <div class="fin-filter-field"><label for="lib-fornecedor">Fornecedor</label><select id="lib-fornecedor" name="fornecedor" class="fin-control"><option value="">Todos</option>{% for fornecedor in fornecedores %}<option value="{{ fornecedor.pk|unlocalize }}" {% if fornecedor_filtro == fornecedor.pk|stringformat:"s" %}selected{% endif %}>{{ fornecedor.nome_exibicao }}</option>{% endfor %}</select></div>
@@ -35,10 +38,6 @@
     </td>
   </tr>{% empty %}<tr><td colspan="7" class="fin-empty">Nenhum registro financeiro encontrado.</td></tr>{% endfor %}
   </tbody></table></div>
-  {% if pagina.has_other_pages %}<nav class="fin-section__body fin-tabs" aria-label="Páginas do histórico financeiro">
-    {% if pagina.has_previous %}<a class="fin-btn" href="{% querystring page=pagina.previous_page_number %}">Anterior</a>{% endif %}
-    <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
-    {% if pagina.has_next %}<a class="fin-btn" href="{% querystring page=pagina.next_page_number %}">Próxima</a>{% endif %}
-  </nav>{% endif %}
+  {% include 'financeiro/_paginacao.html' with page_obj=pagina %}
 </section>
 {% endblock %}

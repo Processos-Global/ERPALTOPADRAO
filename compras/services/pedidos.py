@@ -24,6 +24,7 @@ from compras.models import (
 )
 
 from .auditoria import registrar_evento
+from .condicoes import interpretar_condicao, valores_da_condicao
 from .comercial import (
     condicao_pagamento_final_fornecedor,
     prazo_final_fornecedor,
@@ -39,89 +40,69 @@ from .valores import CENTAVO
 ZERO = Decimal("0")
 
 
-def _quantidade_parcelas_da_condicao(condicao):
-    """Extrai o número de parcelas da condição comercial salva em Compras."""
-    texto = (condicao or "").strip()
-    if not texto:
-        return 1
-
-    match = re.search(r"parcelado\s+em\s+(\d+)x", texto, flags=re.IGNORECASE)
-    if match:
-        return max(int(match.group(1)), 1)
-
-    # Condições padronizadas como 30/60 ou 30/60/90 representam 2 e 3 parcelas.
-    antes_dias = re.sub(r"\s*dias?\s*$", "", texto, flags=re.IGNORECASE)
-    if re.fullmatch(r"\d+(?:\s*/\s*\d+)+", antes_dias):
-        return len(re.findall(r"\d+", antes_dias))
-
-    return 1
+DESCRICAO_AUTOMATICA = re.compile(r"Entrada|Parcela \d+/\d+(?: após a entrada| · .+)?")
 
 
-def _valores_parcelados(total, quantidade):
-    total_centavos = int(quantizar_moeda(total) / CENTAVO)
-    quantidade = max(int(quantidade or 1), 1)
-    base, resto = divmod(total_centavos, quantidade)
-    return [base * CENTAVO] * (quantidade - resto) + [(base + 1) * CENTAVO] * resto
+def _parcelas_personalizadas(parcelas):
+    """Reconhece parcelas contratadas à parte, que nunca são recalculadas a partir do texto."""
+    if any(
+        parcela.data_prevista or parcela.evento_gatilho != ParcelaPrevistaPedido.Gatilho.DATA
+        or not DESCRICAO_AUTOMATICA.fullmatch(parcela.descricao or "")
+        for parcela in parcelas
+    ):
+        return True
+    if any(" · " in parcela.descricao or parcela.descricao == "Entrada" for parcela in parcelas):
+        return False
+    if any(parcela.percentual is not None for parcela in parcelas):
+        return True
+    valores = [parcela.valor or ZERO for parcela in parcelas]
+    return bool(valores) and max(valores) - min(valores) > CENTAVO
 
 
+@adiar_sinais_financeiros_pedido()
 def sincronizar_parcelas_previstas_condicao(pedido):
-    """Mantém o parcelamento estruturado do pedido coerente com a condição comercial.
+    """Transforma a condição comercial do pedido em parcelas estruturadas.
 
-    O fluxo de Cotação/Negociação continua exatamente igual. Esta função apenas
-    transforma condições como ``Parcelado em 3x`` e ``30/60/90 dias`` em registros
-    de ParcelaPrevistaPedido, que o Financeiro já sabe consumir.
+    Parcelas personalizadas têm prioridade sobre o texto. Quando a condição não
+    é interpretável com segurança, o pedido fica com uma única obrigação e o
+    Financeiro recebe a pendência. Quem chama deve sincronizar as contas em seguida.
     """
-    quantidade = _quantidade_parcelas_da_condicao(pedido.condicao_pagamento)
     atuais = list(pedido.parcelas_previstas.order_by("ordem", "id"))
-
-    if quantidade <= 1:
-        if atuais:
-            pedido.parcelas_previstas.all().delete()
-        return []
-
-    valores = _valores_parcelados(pedido.valor_total, quantidade)
-
-    # Mantém os mesmos IDs quando a quantidade de parcelas não mudou. Isso é
-    # importante porque o Financeiro usa o ID da parcela como chave idempotente.
-    if len(atuais) == quantidade:
-        for indice, (parcela, valor) in enumerate(zip(atuais, valores), start=1):
-            alterados = []
-            descricao = f"Parcela {indice}/{quantidade}"
-            if parcela.ordem != indice:
-                parcela.ordem = indice
-                alterados.append("ordem")
-            if parcela.valor != valor:
-                parcela.valor = valor
-                alterados.append("valor")
-            if parcela.percentual is not None:
-                parcela.percentual = None
-                alterados.append("percentual")
-            if parcela.descricao != descricao:
-                parcela.descricao = descricao
-                alterados.append("descricao")
-            if parcela.evento_gatilho != ParcelaPrevistaPedido.Gatilho.DATA:
-                parcela.evento_gatilho = ParcelaPrevistaPedido.Gatilho.DATA
-                alterados.append("evento_gatilho")
-            if alterados:
-                parcela.save(update_fields=alterados)
+    if atuais and _parcelas_personalizadas(atuais):
         return atuais
 
-    # A quantidade comercial mudou: substitui a estrutura para refletir a nova
-    # condição. Na sincronização seguinte o Financeiro cancela as referências
-    # antigas ainda não pagas e cria as novas parcelas.
-    pedido.parcelas_previstas.all().delete()
-    parcelas = [
-        ParcelaPrevistaPedido(
-            pedido=pedido,
-            ordem=indice,
-            valor=valor,
-            evento_gatilho=ParcelaPrevistaPedido.Gatilho.DATA,
-            descricao=f"Parcela {indice}/{quantidade}",
-        )
-        for indice, valor in enumerate(valores, start=1)
-    ]
-    ParcelaPrevistaPedido.objects.bulk_create(parcelas)
-    return parcelas
+    interpretada = interpretar_condicao(pedido.condicao_pagamento)
+    quantidade = interpretada.quantidade
+    if quantidade <= 1:
+        for parcela in atuais:
+            parcela.delete()
+        return []
+
+    # Reaproveita os registros: o Financeiro usa o ID da parcela como chave idempotente.
+    valores = valores_da_condicao(pedido.valor_total, interpretada)
+    resultado = []
+    for indice, (modelo, valor) in enumerate(zip(interpretada.parcelas, valores), start=1):
+        existente = indice <= len(atuais)
+        parcela = atuais[indice - 1] if existente else ParcelaPrevistaPedido(pedido=pedido)
+        por_percentual = modelo.percentual is not None
+        descricao = modelo.descricao
+        if por_percentual and descricao != "Entrada":
+            descricao = f"Parcela {indice}/{quantidade} · {descricao}"[:255]
+        novos = {
+            "ordem": indice, "valor": None if por_percentual else valor, "percentual": modelo.percentual,
+            "dias": modelo.dias, "descricao": descricao, "evento_gatilho": ParcelaPrevistaPedido.Gatilho.DATA,
+        }
+        alterados = [campo for campo, novo in novos.items() if getattr(parcela, campo) != novo]
+        for campo in alterados:
+            setattr(parcela, campo, novos[campo])
+        if not existente:
+            parcela.save()
+        elif alterados:
+            parcela.save(update_fields=alterados)
+        resultado.append(parcela)
+    for excedente in atuais[quantidade:]:
+        excedente.delete()
+    return resultado
 
 
 def _sincronizar_grande_fornecedor_pedido(pedido):
@@ -436,7 +417,6 @@ def gerar_pedidos(processo, usuario, local_entrega=""):
                 )
 
             sincronizar_parcelas_previstas_condicao(existente)
-            sincronizar_contas_pedido(existente)
             from .sla import registrar_prazo_entrega
             registrar_prazo_entrega(existente)
             pedidos_resultado.append(existente)
@@ -456,6 +436,7 @@ def gerar_pedidos(processo, usuario, local_entrega=""):
             previsao_entrega_atual=previsao,
             local_entrega=destino,
             responsavel=usuario,
+            contas_geradas_em=timezone.now(),
         )
 
         PedidoCompraItem.objects.bulk_create([
@@ -473,7 +454,6 @@ def gerar_pedidos(processo, usuario, local_entrega=""):
             for a in grupo
         ])
         sincronizar_parcelas_previstas_condicao(pedido)
-        sincronizar_contas_pedido(pedido)
         from .sla import registrar_prazo_entrega
         registrar_prazo_entrega(pedido)
         pedidos_resultado.append(pedido)
@@ -489,6 +469,10 @@ def gerar_pedidos(processo, usuario, local_entrega=""):
     # que conclui a contratação do processo.
     _sincronizar_status_contratacao_processo(processo=p, usuario=usuario)
 
+    # As contas nascem com a contratação completa. Em Grandes Fornecedores o
+    # cronograma depende do total de todos os pedidos, não de cada um isolado.
+    for pedido in pedidos_resultado:
+        sincronizar_contas_pedido(pedido, usuario=usuario)
     return pedidos_resultado
 
 
@@ -762,10 +746,9 @@ def registrar_recebimento(
     # fornecedor, mesmo que CONFIRMADO não tenha sido marcado manualmente.
     # ENTREGA_PARCIAL e ENTREGUE já contam como status confirmados na regra
     # de contratação; por isso o processo precisa ser recalculado aqui.
+    # O recebimento comprova a entrega e disponibiliza a NF para consulta. As
+    # contas a pagar já foram geradas pelo pedido.
     _sincronizar_status_contratacao_processo(processo=p.processo, usuario=usuario)
-    from financeiro.services.solicitacoes_recebimentos import registrar_solicitacao_recebimento
-
-    registrar_solicitacao_recebimento(recebimento, usuario=usuario)
     return recebimento
 
 
@@ -785,19 +768,15 @@ def corrigir_documentacao_recebimento(
     *, recebimento, numero_nota_fiscal, valor_total_nota, valores_itens, usuario,
     arquivo_nota_fiscal=None, valor_frete_nota=None, vencimento_nota=None,
 ):
-    """Corrige o documento de uma nova entrega ainda em conferência fiscal."""
+    """Corrige os dados fiscais de uma entrega. Não cria nem altera contas a pagar."""
     from compras.services.permissoes import AcaoCompra, possui_acao_compras
-    from financeiro.services.solicitacoes_recebimentos import (
-        bloquear_pendencia_recebimento, gerar_solicitacao_pendente,
-    )
 
     if not possui_acao_compras(usuario, AcaoCompra.RECEBER_PEDIDOS):
         raise PermissionDenied("Permissão de recebimento necessária.")
     pedido = _bloquear_pedido_no_fluxo(recebimento.pedido)
     recebimento = RecebimentoPedido.objects.select_for_update().get(pk=recebimento.pk, pedido=pedido)
-    liberacao = bloquear_pendencia_recebimento(recebimento)
-    if not liberacao:
-        raise ValidationError("O recebimento não possui pendência fiscal reprocessável.")
+    if not recebimento.pendencia_fiscal:
+        raise ValidationError("O recebimento não possui pendência fiscal para correção.")
 
     numero = (numero_nota_fiscal or "").strip()
     if not numero or len(numero) > 80:
@@ -845,7 +824,7 @@ def corrigir_documentacao_recebimento(
         pedido.processo, "CORRECAO_FISCAL_RECEBIMENTO", usuario, f"Nota {numero} revisada no pedido {pedido.numero}.",
         {"recebimento_id": recebimento.pk, "anterior": anterior, "numero_nota_fiscal": numero, "valor_total_nota": str(total)},
     )
-    return gerar_solicitacao_pendente(liberacao, recebimento, pedido, usuario)
+    return recebimento
 
 
 @transaction.atomic
@@ -862,7 +841,9 @@ def cancelar_pedido(*, pedido, usuario, motivo):
     p.cancelado_por = usuario
     p.cancelado_em = timezone.now()
     p.motivo_cancelamento = motivo
-    p.save(update_fields=["status", "cancelado_por", "cancelado_em", "motivo_cancelamento", "atualizado_em"])
+    with adiar_sinais_financeiros_pedido():
+        p.save(update_fields=["status", "cancelado_por", "cancelado_em", "motivo_cancelamento", "atualizado_em"])
+    sincronizar_contas_pedido(p, usuario=usuario)
     registrar_evento(p.processo, "PEDIDO_CANCELADO", usuario, f"Pedido {p.numero} cancelado: {motivo}", {"pedido_id": p.pk})
 
     # Cancelar um pedido pode invalidar uma contratação já concluída.

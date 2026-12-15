@@ -97,7 +97,7 @@ def desembolso_mensal(inicio=None, meses=6, obra_ids=None, classe=None, apropria
     from collections import defaultdict
     from datetime import date
     from calendar import monthrange
-    from financeiro.services.fluxo_caixa import STATUS_ABERTOS
+    from financeiro.services.fluxo_caixa import filtro_titulos_abertos
     from financeiro.models import PrevisaoFinanceira
     inicio=inicio or timezone.localdate()
     obra_ids=list(obra_ids or [])
@@ -108,7 +108,7 @@ def desembolso_mensal(inicio=None, meses=6, obra_ids=None, classe=None, apropria
         m=(mes-1+i)%12+1
         meses_chaves.append((y,m))
     fim=date(meses_chaves[-1][0],meses_chaves[-1][1],monthrange(*meses_chaves[-1])[1])
-    titulos=TituloPagar.objects.filter(status__in=STATUS_ABERTOS,vencimento__range=(inicio,fim)).select_related('pagamento')
+    titulos=TituloPagar.objects.filter(filtro_titulos_abertos(),vencimento__range=(inicio,fim)).select_related('pagamento')
     previsoes=PrevisaoFinanceira.objects.filter(ativa=True,data_prevista__range=(inicio,fim)).exclude(origem=PrevisaoFinanceira.Origem.COMPRA)
     titulos = _filtros(titulos, obra_ids=obra_ids, classe=classe, apropriacao=apropriacao, fornecedor=fornecedor)
     previsoes = _filtros(previsoes, obra_ids=obra_ids, classe=classe,

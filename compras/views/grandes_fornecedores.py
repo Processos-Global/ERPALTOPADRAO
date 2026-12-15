@@ -719,6 +719,7 @@ def incluir_rateio(request, pk, parcela_id):
             observacao=request.POST.get("observacao", ""),
             fornecedor=fornecedor,
             data_vencimento=parse_date(request.POST.get("data_vencimento") or ""),
+            forma_pagamento=request.POST.get("forma_pagamento", ""),
         )
         messages.success(request, "Beneficiário incluído no rateio.")
     except (ValidationError, ValueError) as exc:

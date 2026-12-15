@@ -16,13 +16,13 @@ from compras.models import (
     CotacaoFornecedorItem,
     NecessidadeCompra,
     NegociacaoItem,
+    PedidoCompra,
     ProcessoCompra,
 )
 from compras.services.comercial import total_aprovacao_processo
 from compras.services.pedidos import cancelar_pedido, gerar_pedidos, registrar_recebimento
 from financeiro.models import LiberacaoFinanceiraPedido, Pagamento, TituloPagar
 from financeiro.services.liberacoes import autorizar_liberacao
-from financeiro.services.matching import avaliar_conferencia
 from obras.models import Obra
 
 
@@ -68,22 +68,31 @@ class FreteComprasTests(TestCase):
             numero_nota_fiscal=numero, valor_total_nota=Decimal(valor_nf),
             arquivo_nota_fiscal=SimpleUploadedFile(f"{numero}.xml", b"<NF-sintetica/>"),
             **opcionais,
-        ).liberacao_financeira
+        )
+
+    def contas(self, pedido):
+        return pedido.titulos_financeiros.exclude(status=TituloPagar.Status.CANCELADO).order_by("parcela_ordem", "pk")
+
+    def assertContas(self, pedido, *valores):
+        """Conta gerada na emissão, com frete, e intocada pelas entregas."""
+        contas = list(self.contas(pedido))
+        self.assertEqual([conta.valor_original for conta in contas], [Decimal(valor) for valor in valores])
+        self.assertEqual({conta.status for conta in contas}, {TituloPagar.Status.PREVISTA})
+        self.assertFalse(LiberacaoFinanceiraPedido.objects.filter(pedido=pedido).exists())
 
     def test_parcelas_com_frete_reconciliam_sem_titulo_transitorio_ou_duplicidade(self):
         self.adjudicar(self.cotacao(condicao="Parcelado em 3x"), "1000.00")
         pedido, = gerar_pedidos(self.processo, self.usuario)
-        titulos = pedido.titulos_financeiros.order_by("parcela_ordem", "pk")
         esperado = [Decimal("383.33"), Decimal("383.33"), Decimal("383.34")]
 
         self.assertEqual(pedido.valor_total, Decimal("1150.00"))
-        self.assertFalse(titulos.exists())
         self.assertEqual(list(pedido.parcelas_previstas.order_by("ordem").values_list("valor", flat=True)), esperado)
+        self.assertContas(pedido, *esperado)
+        ids = list(self.contas(pedido).values_list("pk", flat=True))
         self.receber(pedido, numero="NF-PARCELAS", quantidade="1", valor_items="1000", valor_nf="1150", valor_frete_nota="150")
-        self.assertEqual(list(titulos.values_list("valor_original", flat=True)), esperado)
-        ids = list(titulos.values_list("pk", flat=True))
         self.assertEqual(gerar_pedidos(self.processo, self.usuario), [pedido])
-        self.assertEqual(list(titulos.values_list("pk", flat=True)), ids)
+        self.assertContas(pedido, *esperado)
+        self.assertEqual(list(self.contas(pedido).values_list("pk", flat=True)), ids)
 
     def test_frete_e_desconto_por_fornecedor_sem_repetir_frete_em_itens(self):
         cotacao_a = self.cotacao(desconto="30.00")
@@ -98,7 +107,7 @@ class FreteComprasTests(TestCase):
             pedido = pedidos[cotacao.fornecedor_id]
             self.assertEqual(pedido.frete, Decimal(frete))
             self.assertEqual(pedido.valor_total, Decimal(total))
-            self.assertFalse(pedido.titulos_financeiros.exists())
+            self.assertContas(pedido, total)
 
     def test_frete_zero_na_negociacao_preserva_preco_com_frete_embutido(self):
         item = self.adjudicar(self.cotacao(), "1150.00")
@@ -106,49 +115,43 @@ class FreteComprasTests(TestCase):
         pedido, = gerar_pedidos(self.processo, self.usuario)
         self.assertEqual(pedido.frete, Decimal("0.00"))
         self.assertEqual(pedido.valor_total, Decimal("1150.00"))
-        self.assertFalse(pedido.titulos_financeiros.exists())
+        self.assertContas(pedido, "1150.00")
 
-    def test_nf_parcial_com_frete_explicitado_reconcilia_sem_inferir_frete_na_primeira_entrega(self):
+    def test_entregas_parciais_com_frete_nao_alteram_nem_repetem_a_obrigacao(self):
         self.adjudicar(self.cotacao(frete="100.00"), "100.00", quantidade="10")
         pedido, = gerar_pedidos(self.processo, self.usuario)
-        primeira = self.receber(pedido, numero="NF-1", quantidade="8", valor_items="800", valor_nf="800")
-        primeiro_titulo = primeira.titulo
-        self.assertEqual(primeiro_titulo.valor_original, Decimal("800.00"))
+        self.assertContas(pedido, "1100.00")
+        self.receber(pedido, numero="NF-1", quantidade="8", valor_items="800", valor_nf="800")
         segunda = self.receber(
             pedido, numero="NF-2", quantidade="2", valor_items="200", valor_nf="300", valor_frete_nota="100",
         )
-        segundo_titulo = segunda.titulo
+        self.assertEqual(segunda.valor_frete_nota, Decimal("100.00"))
+        self.assertContas(pedido, "1100.00")
 
-        pedido.refresh_from_db()
-        self.assertEqual(segunda.recebimento.valor_frete_nota, Decimal("100.00"))
-        self.assertEqual(segundo_titulo.valor_original, Decimal("300.00"))
-        self.assertEqual(avaliar_conferencia(segundo_titulo)["status"], TituloPagar.Conferencia.CONFERIDO)
-        self.assertEqual(autorizar_liberacao(segunda, usuario=self.usuario), segundo_titulo)
-        self.assertEqual(pedido.valor_total, Decimal("1100.00"))
-        vigentes = pedido.titulos_financeiros.exclude(status=TituloPagar.Status.CANCELADO)
-        self.assertEqual(sum(vigentes.values_list("valor_original", flat=True)), pedido.valor_total)
-
-    def test_nf_divergente_com_diferenca_igual_ao_frete_permanece_sem_liberacao(self):
+    def test_nota_que_nao_fecha_com_os_itens_e_pendencia_fiscal_sem_bloquear_a_conta(self):
         self.adjudicar(self.cotacao(frete="100.00"), "100.00", quantidade="10")
         pedido, = gerar_pedidos(self.processo, self.usuario)
-        candidata = self.receber(pedido, numero="NF-3", quantidade="8", valor_items="800", valor_nf="900")
-        self.assertEqual(candidata.status, LiberacaoFinanceiraPedido.Status.DIVERGENTE)
-        with self.assertRaises(ValidationError):
-            autorizar_liberacao(candidata, usuario=self.usuario)
+        recebimento = self.receber(pedido, numero="NF-3", quantidade="8", valor_items="800", valor_nf="900")
+        self.assertTrue(recebimento.pendencia_fiscal)
+        self.assertContas(pedido, "1100.00")
 
-    def test_frete_documentado_acima_do_saldo_exige_analise(self):
+    def test_frete_documentado_acima_do_contratado_nao_aumenta_a_obrigacao(self):
         self.adjudicar(self.cotacao(frete="100.00"), "100.00", quantidade="10")
         pedido, = gerar_pedidos(self.processo, self.usuario)
-        primeira = self.receber(
-            pedido, numero="NF-4", quantidade="2", valor_items="200", valor_nf="270", valor_frete_nota="70",
+        self.receber(pedido, numero="NF-4", quantidade="2", valor_items="200", valor_nf="270", valor_frete_nota="70")
+        self.receber(pedido, numero="NF-5", quantidade="2", valor_items="200", valor_nf="250", valor_frete_nota="50")
+        self.assertContas(pedido, "1100.00")
+
+    def test_diagnostico_e_autorizacao_de_liberacao_historica_nao_criam_segunda_conta(self):
+        self.adjudicar(self.cotacao(frete="100.00"), "100.00", quantidade="10")
+        pedido, = gerar_pedidos(self.processo, self.usuario)
+        historica = LiberacaoFinanceiraPedido.objects.create(
+            pedido=pedido, tipo=LiberacaoFinanceiraPedido.Tipo.CONDICAO, referencia="FRETE-HIST",
+            valor=Decimal("500"), valor_origem=Decimal("500"),
         )
-        segunda = self.receber(
-            pedido, numero="NF-5", quantidade="2", valor_items="200", valor_nf="250", valor_frete_nota="50",
-        )
-        self.assertFalse(primeira.divergencias_comerciais)
-        self.assertEqual(segunda.valor_esperado, Decimal("230.00"))
-        self.assertEqual(segunda.titulo.valor_original, Decimal("250.00"))
-        self.assertIn("frete contratado", " ".join(segunda.divergencias_comerciais))
+        with self.assertRaisesMessage(ValidationError, "já foram geradas na emissão"):
+            autorizar_liberacao(historica, usuario=self.usuario)
+        self.assertEqual(self.contas(pedido).get().valor_original, Decimal("1100.00"))
 
     def test_rota_de_grande_fornecedor_registra_frete_da_nf(self):
         self.processo.fluxo_grande_fornecedor = True
@@ -165,19 +168,18 @@ class FreteComprasTests(TestCase):
         })
 
         self.assertEqual(resposta.status_code, 302)
-        candidata = pedido.recebimentos.get().liberacao_financeira
-        self.assertEqual(candidata.status, LiberacaoFinanceiraPedido.Status.PENDENTE)
-        self.assertEqual(candidata.valor, Decimal("300.00"))
+        self.assertEqual(pedido.recebimentos.get().valor_frete_nota, Decimal("100.00"))
+        self.assertContas(pedido, "1100.00")
 
     def test_cancelamento_apos_entrega_parcial_preserva_frete_liberado_e_valor_original(self):
         self.adjudicar(self.cotacao(frete="100.00"), "100.00", quantidade="10")
         pedido, = gerar_pedidos(self.processo, self.usuario)
-        candidata = self.receber(
+        self.receber(
             pedido, numero="NF-CANCEL", quantidade="2", valor_items="200", valor_nf="300", valor_frete_nota="100",
         )
-        titulo = candidata.titulo
+        titulo = self.contas(pedido).get()
         TituloPagar.objects.filter(pk=titulo.pk).update(status=TituloPagar.Status.PAGO)
-        pagamento = Pagamento.objects.create(titulo=titulo, valor=Decimal("300"), data_pagamento=pedido.data)
+        pagamento = Pagamento.objects.create(titulo=titulo, valor=Decimal("1100"), data_pagamento=pedido.data)
 
         cancelar_pedido(pedido=pedido, usuario=self.usuario, motivo="Saldo de materiais não entregue")
 
@@ -187,15 +189,21 @@ class FreteComprasTests(TestCase):
         self.assertEqual(pedido.valor_total, Decimal("1100.00"))
         self.assertEqual(pedido.frete, Decimal("100.00"))
         self.assertEqual(titulo.status, TituloPagar.Status.PAGO)
-        self.assertEqual(pagamento.valor, Decimal("300.00"))
+        self.assertEqual(titulo.valor_original, Decimal("1100.00"))
+        self.assertEqual(pagamento.valor, Decimal("1100.00"))
+        # Pagou-se mais do que foi entregue: o crédito vira pendência, sem apagar o histórico.
+        self.assertIn("Trate o crédito", " ".join(p["texto"] for p in titulo.pendencias_origem))
 
     def test_diagnostico_encontra_divergencia_historica_e_preserva_titulos_e_pagamentos(self):
         self.adjudicar(self.cotacao(frete="100.00", desconto="50.00"), "1000.00")
         pedido, = gerar_pedidos(self.processo, self.usuario)
-        titulo = TituloPagar.objects.create(
-            numero="FIN-FRETE-LEGADO", pedido=pedido, origem=TituloPagar.Origem.COMPRA,
-            referencia_externa=f"COMPRA_PEDIDO:{pedido.pk}", valor_original=Decimal("950"), status=TituloPagar.Status.PAGO,
+        # Reproduz um pedido anterior ao fluxo direto, com a conta antiga sem frete.
+        PedidoCompra.objects.filter(pk=pedido.pk).update(contas_geradas_em=None)
+        titulo = pedido.titulos_financeiros.get()
+        TituloPagar.objects.filter(pk=titulo.pk).update(
+            valor_original=Decimal("950"), status=TituloPagar.Status.PAGO, valor_contratado=None, dados_origem={},
         )
+        titulo.refresh_from_db()
         Pagamento.objects.create(titulo=titulo, valor=Decimal("950"), data_pagamento=pedido.data)
 
         saida = StringIO()

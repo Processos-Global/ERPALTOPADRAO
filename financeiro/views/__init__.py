@@ -2,6 +2,10 @@ from .analises import analises
 from .agenda import agenda_pagamentos
 from .compromissos import compromissos_contratados
 from .aprovacoes import aprovacoes_lista, aprovacoes_lote
+from .conferencia import (
+    conferencia_anexar, conferencia_compartilhar, conferencia_data_base, conferencia_detalhe, conferencia_enviar_lote,
+    conferencia_lista, conferencia_parcelamento, conferencia_reabrir, conferencia_vincular_nota, conta_tratar_pendencia,
+)
 from .cadastros import despesas_recorrentes, plano_financeiro
 from .dashboard import dashboard
 from .gastos import gastos

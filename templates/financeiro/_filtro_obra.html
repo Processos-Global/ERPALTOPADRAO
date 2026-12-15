@@ -1,0 +1,3 @@
+<label class="fin-filter-field">Obra
+  <select class="fin-control" name="obra"><option value="">Todas</option>{% for o in obras %}<option value="{{ o.pk|stringformat:'s' }}" {% if o.pk|stringformat:'s' == selecionada|stringformat:'s' %}selected{% endif %}>{{ o.nome }}</option>{% endfor %}</select>
+</label>

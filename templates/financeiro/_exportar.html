@@ -1,6 +1,9 @@
 {% url 'financeiro:exportar' tipo 'xlsx' as excel_url %}
 {% url 'financeiro:exportar' tipo 'pdf' as pdf_url %}
-<div class="fin-actions" aria-label="Exportar resultados">
-  <a class="fin-btn fin-btn--sm" data-download href="{{ excel_url }}{% querystring page=None %}">Excel</a>
-  <a class="fin-btn fin-btn--sm" data-download href="{{ pdf_url }}{% querystring page=None %}">PDF</a>
-</div>
+<details class="fin-menu">
+  <summary class="fin-btn">Exportar <span aria-hidden="true">▾</span></summary>
+  <div class="fin-menu__painel" aria-label="Exportar resultados">
+    <a data-download href="{{ excel_url }}{% querystring page=None %}">Planilha Excel</a>
+    <a data-download href="{{ pdf_url }}{% querystring page=None %}">Documento PDF</a>
+  </div>
+</details>

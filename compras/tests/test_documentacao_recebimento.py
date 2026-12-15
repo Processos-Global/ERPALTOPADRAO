@@ -2,14 +2,15 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from cadastros.models import Fornecedor
 from compras.models import NecessidadeCompra, PedidoCompra, PedidoCompraItem, ProcessoCompra
 from financeiro.models import LiberacaoFinanceiraPedido, PlanoFinanceiro, TituloPagar
+from financeiro.services.integracoes import sincronizar_contas_pedido
 from obras.models import Obra
 
 
@@ -33,7 +34,9 @@ class DocumentacaoRecebimentoTest(TestCase):
             quantidade=10, valor_unitario=100, valor_total=1000,
         )
 
-    def test_correcao_fiscal_concilia_obrigacao_sem_mudar_quantidade_e_estoque(self):
+    def test_correcao_fiscal_preserva_contas_quantidade_e_estoque(self):
+        PedidoCompra.objects.filter(pk=self.pedido.pk).update(contas_geradas_em=timezone.now())
+        sincronizar_contas_pedido(self.pedido, usuario=self.usuario)
         self.client.force_login(self.usuario)
         recebimento_url = reverse("compras:receber_pedido", args=[self.pedido.pk])
         resposta = self.client.post(recebimento_url, {
@@ -44,8 +47,7 @@ class DocumentacaoRecebimentoTest(TestCase):
         self.assertEqual(resposta.status_code, 302)
         recebimento = self.pedido.recebimentos.get()
         self.assertEqual(recebimento.vencimento_nota, date(2026, 12, 15))
-        self.assertEqual(recebimento.liberacao_financeira.status, LiberacaoFinanceiraPedido.Status.DIVERGENTE)
-        self.assertFalse(TituloPagar.objects.filter(pedido=self.pedido).exists())
+        self.assertTrue(recebimento.pendencia_fiscal)
         self.assertContains(self.client.get(reverse("compras:lista_pedidos")), "Corrigir documentação fiscal")
 
         dados = {"numero_nota_fiscal": "NF-QA-1", "valor_total_nota": "420.00", f"valor_item_{self.item.pk}": "420.00"}
@@ -55,15 +57,16 @@ class DocumentacaoRecebimentoTest(TestCase):
         self.assertEqual(self.client.get(correcao).status_code, 405)
         resposta = self.client.post(correcao, dados)
         self.assertEqual(resposta.status_code, 302)
-        self.assertTrue(TituloPagar.objects.filter(recebimento=recebimento).exists(), [
-            str(mensagem) for mensagem in get_messages(resposta.wsgi_request)
-        ])
-        self.assertEqual(self.client.post(correcao, dados).status_code, 302)
-        titulo = TituloPagar.objects.get(pedido=self.pedido, recebimento=recebimento)
-        self.assertEqual(titulo.valor_original, Decimal("420.00"))
-        self.assertEqual(titulo.vencimento, date(2026, 12, 15))
-        self.assertEqual(titulo.status, TituloPagar.Status.AGUARDANDO_APROVACAO)
-        self.assertEqual(titulo.conferencia, TituloPagar.Conferencia.DIVERGENCIA)
+        recebimento.refresh_from_db()
+        self.assertEqual(recebimento.valor_total_nota, Decimal("420.00"))
+        self.assertFalse(recebimento.pendencia_fiscal)
+        self.assertNotContains(self.client.get(reverse("compras:lista_pedidos")), "Corrigir documentação fiscal")
+
+        # A entrega e a sua correção não criam, alteram nem enviam contas.
+        conta = TituloPagar.objects.get(pedido=self.pedido)
+        self.assertEqual(conta.valor_original, Decimal("1000.00"))
+        self.assertEqual(conta.status, TituloPagar.Status.PREVISTA)
+        self.assertFalse(LiberacaoFinanceiraPedido.objects.filter(pedido=self.pedido).exists())
         self.assertEqual(recebimento.itens.get().quantidade, Decimal("4.0000"))
         self.item.refresh_from_db()
         self.assertEqual(self.item.quantidade_recebida, Decimal("4.0000"))

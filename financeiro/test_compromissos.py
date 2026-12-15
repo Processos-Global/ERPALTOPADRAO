@@ -57,7 +57,7 @@ class CompromissosTest(TestCase):
                 Pagamento.objects.create(titulo=titulo, data_pagamento=timezone.localdate(), valor=valor)
         linha = pedidos_comprometidos(obra_id=obra.pk).get()
         self.assertEqual(linha.saldo_receber, Decimal("40000.00"))
-        self.assertEqual(linha.recebido_aguardando_aprovacao, Decimal("10000.00"))
+        self.assertEqual(linha.em_conferencia_ou_aprovacao, Decimal("10000.00"))
         self.assertEqual(linha.aprovado_a_pagar, Decimal("20000.00"))
         self.assertEqual(linha.pago_efetivado, Decimal("30000.00"))
         self.assertEqual(linha.saldo_financeiro, Decimal("70000.00"))

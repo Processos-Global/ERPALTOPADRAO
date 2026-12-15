@@ -15,6 +15,7 @@ from planejamento.models import (
     ImportacaoCronogramaSuprimentos, ItemCronogramaSuprimento,
 )
 from financeiro.models import Pagamento, PrevisaoFinanceira, TituloPagar
+from financeiro.services.fluxo_caixa import filtro_titulos_abertos
 
 
 def _num(value):
@@ -212,7 +213,7 @@ def django_f(field):
 def financeiro(f, card, panel):
     """Separar previsão, obrigação e pagamento: não somar como despesas."""
     previsoes=PrevisaoFinanceira.objects.filter(ativa=True)
-    titulos=TituloPagar.objects.exclude(status__in=[TituloPagar.Status.CANCELADO, TituloPagar.Status.REJEITADO])
+    titulos=TituloPagar.objects.filter(filtro_titulos_abertos() | Q(status=TituloPagar.Status.PAGO))
     pagamentos=Pagamento.objects.filter(status=Pagamento.Status.EFETIVADO)
     if f['obra_id']:
         previsoes=previsoes.filter(obra_id=f['obra_id'])

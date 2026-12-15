@@ -12,7 +12,7 @@ from obras.models import Obra
 
 
 class IntegracaoRecebimentoFinanceiroTests(TestCase):
-    def test_recebimento_parcial_cria_solicitacao_sem_alterar_valor_contratado(self):
+    def test_recebimento_parcial_nao_cria_obrigacao_nem_altera_valor_contratado(self):
         usuario = get_user_model().objects.create_superuser(
             username="recebimento_integrado", email="recebimento@example.test", password="teste"
         )
@@ -41,12 +41,8 @@ class IntegracaoRecebimentoFinanceiroTests(TestCase):
 
         pedido.refresh_from_db()
         item.refresh_from_db()
-        liberacao = LiberacaoFinanceiraPedido.objects.get(recebimento=recebimento)
         self.assertEqual(pedido.valor_total, Decimal("1000.00"))
         self.assertEqual(item.quantidade_recebida, Decimal("8"))
-        self.assertEqual(liberacao.valor, Decimal("800.00"))
-        self.assertEqual(liberacao.status, LiberacaoFinanceiraPedido.Status.AUTORIZADA)
-        titulo = TituloPagar.objects.get(pedido=pedido, recebimento=recebimento)
-        self.assertEqual(liberacao.titulo_id, titulo.pk)
-        self.assertEqual(titulo.valor_original, Decimal("800.00"))
-        self.assertEqual(titulo.status, TituloPagar.Status.PREVISTA)
+        self.assertEqual(recebimento.valor_total_nota, Decimal("800.00"))
+        self.assertFalse(LiberacaoFinanceiraPedido.objects.filter(pedido=pedido).exists())
+        self.assertFalse(TituloPagar.objects.filter(pedido=pedido).exists())

@@ -4,12 +4,11 @@ from decimal import Decimal
 from django.test import TestCase
 
 from financeiro.models import Pagamento, TituloPagar
-from financeiro.services.fluxo_caixa import STATUS_ABERTOS
-from financeiro.views.dashboard import _resumo_titulos_abertos
+from financeiro.services.painel import indicadores_painel
 
 
 class ResumoDashboardTests(TestCase):
-    def test_resumo_preserva_periodos_saldos_estorno_e_origens_em_uma_consulta(self):
+    def test_resumo_preserva_periodos_saldos_estorno_e_etapas_em_duas_consultas(self):
         hoje = date(2026, 11, 18)
 
         def titulo(numero, vencimento, *, valor="100.00", status=TituloPagar.Status.PREVISTA,
@@ -33,16 +32,17 @@ class ResumoDashboardTests(TestCase):
         Pagamento.objects.create(titulo=hoje_titulo, data_pagamento=hoje, valor=Decimal("100.00"),
                                  status=Pagamento.Status.ESTORNADO)
 
-        abertos = TituloPagar.objects.filter(status__in=STATUS_ABERTOS)
-        with self.assertNumQueries(1):
-            resumo = _resumo_titulos_abertos(abertos, hoje, hoje + timedelta(days=7), hoje + timedelta(days=30))
+        with self.assertNumQueries(2):
+            semana = indicadores_painel(TituloPagar.objects.all(), hoje, hoje, hoje + timedelta(days=7))
+        mes = indicadores_painel(TituloPagar.objects.all(), hoje, hoje, hoje + timedelta(days=30))
 
-        self.assertEqual((resumo["valor_vencidos"], resumo["qtd_vencidos"]), (Decimal("77.00"), 1))
-        self.assertEqual((resumo["valor_7"], resumo["qtd_7"]), (Decimal("130.00"), 2))
-        self.assertEqual(resumo["valor_30"], Decimal("170.00"))
-        self.assertEqual((resumo["valor_aprovacao"], resumo["qtd_aprovacao"]), (Decimal("100.00"), 1))
-        self.assertEqual(
-            [(item["codigo"], item["total"], item["quantidade"]) for item in resumo["por_origem"]],
-            [(TituloPagar.Origem.MANUAL, Decimal("157.00"), 3),
-             (TituloPagar.Origem.COMPRA, Decimal("100.00"), 1)],
-        )
+        def resumo(indicador):
+            return indicador["valor"], indicador["quantidade"]
+
+        # Pagamento efetivado abate o saldo; pagamento estornado não.
+        self.assertEqual(resumo(semana["vencido"]), (Decimal("77.00"), 1))
+        self.assertEqual(resumo(semana["a_vencer"]), (Decimal("130.00"), 2))
+        self.assertEqual(resumo(mes["a_vencer"]), (Decimal("170.00"), 3))
+        self.assertEqual(resumo(semana["aprovacao"]), (Decimal("100.00"), 1))
+        self.assertEqual(resumo(semana["conferencia"]), (Decimal("0"), 0))
+        self.assertEqual(resumo(semana["pago"]), (Decimal("20.00"), 1))

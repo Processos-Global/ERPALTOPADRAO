@@ -146,6 +146,8 @@ class TituloPagarForm(ERPModelForm):
             "especificacao_pagamento": "O que está sendo pago",
             "especificacao_pagamento": "O que está sendo pago",
             "documento_numero": "Documento / NF",
+            "meio_pagamento": "Forma de pagamento",
+            "data_emissao": "Emissão do documento",
             "competencia": "Competência",
             "condicao_pagamento": "Condição de pagamento",
             "valor_original": "Valor bruto",
@@ -153,6 +155,7 @@ class TituloPagarForm(ERPModelForm):
             "juros": "Juros",
             "multa": "Multa",
             "outros_acrescimos": "Outros acréscimos",
+            "observacao": "Observação",
         }
 
     def __init__(self, *args, titulo_integrado=None, **kwargs):
@@ -174,6 +177,7 @@ class TituloPagarForm(ERPModelForm):
         )
         self.fields["obra"].required = True
         self.fields["vencimento"].required = True
+        self.fields["meio_pagamento"].required = True  # o malote usa a forma aprovada e não a define
         self.fields["plano_financeiro"].required = True
         self.fields["descricao"].required = False
         self.fields["especificacao_pagamento"].required = False
@@ -324,8 +328,9 @@ class PrevisaoFinanceiraForm(ERPModelForm):
             "valor_previsto",
             "observacao",
         )
+        labels = {"descricao": "Descrição", "plano_financeiro": "Apropriação financeira", "observacao": "Observação"}
         widgets = {
-            "data_prevista": forms.DateInput(attrs={"type": "date"}),
+            "data_prevista": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "especificacao_pagamento": forms.Textarea(attrs={"rows": 3, "placeholder": "Descreva o serviço, taxa ou outro pagamento."}),
             "observacao": forms.Textarea(attrs={"rows": 3}),
         }

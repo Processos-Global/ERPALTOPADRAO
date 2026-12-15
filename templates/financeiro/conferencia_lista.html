@@ -1,0 +1,97 @@
+{% extends "financeiro/base_financeiro.html" %}
+{% load financeiro_extras %}
+{% block financeiro_title %}Conferência{% endblock %}
+{% block fin_icone %}eye{% endblock %}
+{% block fin_titulo %}Conferência{% endblock %}
+{% block fin_descricao %}Contas geradas pela emissão dos pedidos. Confira valores, vencimentos e documentos antes de enviar para aprovação.{% endblock %}
+{% block fin_acoes %}{% include 'financeiro/_exportar.html' with tipo='conferencia' %}{% endblock %}
+{% block financeiro_content %}
+{% if pedidos_legados %}
+<div class="fin-alerta fin-alerta--warn" role="status"><svg class="icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
+  <div><strong>{{ pedidos_legados }} pedido{{ pedidos_legados|pluralize }} anterior{{ pedidos_legados|pluralize:"es" }} ao novo fluxo ainda sem conta a pagar para todo o valor contratado</strong>
+    <p>Esses pedidos precisam ser conciliados pela administração do sistema (comando conciliar_contas_compras) antes de gerar contas, para evitar pagamento em duplicidade.</p></div>
+</div>
+{% endif %}
+
+<nav class="fin-abas" aria-label="Situação da conferência">
+  <a href="{% querystring situacao=None page=None %}" {% if not filtros.situacao %}aria-current="page"{% endif %}>Todas</a>
+  {% for codigo, rotulo in situacoes %}<a href="{% querystring situacao=codigo page=None %}" {% if filtros.situacao == codigo %}aria-current="page"{% endif %}>{{ rotulo }}</a>{% endfor %}
+</nav>
+
+<form method="get" class="fin-toolbar" aria-label="Filtros da conferência" data-local-submit-loading data-fin-catalogo-url="{% url 'financeiro:titulo_catalogo' %}">
+  {% if filtros.situacao %}<input type="hidden" name="situacao" value="{{ filtros.situacao }}">{% endif %}
+  {% if ordem %}<input type="hidden" name="ordem" value="{{ ordem }}">{% endif %}
+  <label class="fin-filter-field fin-toolbar__busca">Buscar<input class="fin-control" type="search" name="q" value="{{ filtros.q }}" placeholder="Conta, pedido, fornecedor, CNPJ ou documento"></label>
+  {% include 'financeiro/_filtro_obra.html' with selecionada=filtros.obra %}
+  {% include 'financeiro/_filtro_fornecedor.html' %}
+  {% include 'financeiro/_filtro_opcoes.html' with rotulo='Documentação' nome='documentacao' opcoes=documentacoes valor=filtros.documentacao %}
+  <div class="fin-toolbar__actions"><button class="fin-btn fin-btn--primary" type="submit">Filtrar</button><a class="fin-btn" href="{% url 'financeiro:conferencia' %}">Limpar</a></div>
+  <details class="fin-filter-more" {% if filtros.origem or filtros.vencimento or filtros.vencimento_de or filtros.vencimento_ate or filtros.criada_de or filtros.criada_ate %}open{% endif %}>
+    <summary>Mais filtros</summary>
+    <div class="fin-filter-more__campos">
+      {% include 'financeiro/_filtro_opcoes.html' with rotulo='Origem' nome='origem' opcoes=origens valor=filtros.origem %}
+      <label class="fin-filter-field">Vencimento de<input class="fin-control" type="date" name="vencimento_de" value="{{ filtros.vencimento_de }}"></label>
+      <label class="fin-filter-field">Vencimento até<input class="fin-control" type="date" name="vencimento_ate" value="{{ filtros.vencimento_ate }}"></label>
+      <label class="fin-filter-field">Recebida de<input class="fin-control" type="date" name="criada_de" value="{{ filtros.criada_de }}"></label>
+      <label class="fin-filter-field">Recebida até<input class="fin-control" type="date" name="criada_ate" value="{{ filtros.criada_ate }}"></label>
+      <label class="fin-check-linha"><input type="checkbox" name="vencimento" value="sem" {% if filtros.vencimento == 'sem' %}checked{% endif %}> Só sem vencimento</label>
+    </div>
+  </details>
+</form>
+
+<section class="fin-section" id="fila-conferencia" data-selecao aria-label="Contas em conferência">
+  <div class="fin-section__head">
+    <p class="fin-resumo"><span><strong>{{ resumo.quantidade }}</strong> conta{{ resumo.quantidade|pluralize }}</span><span>Total <strong>{{ resumo.valor|moeda_br }}</strong></span></p>
+  </div>
+  {% if pode_enviar_lote %}<form method="post" action="{% url 'financeiro:conferencia_enviar_lote' %}">{% csrf_token %}{% endif %}
+  <div class="fin-table-wrap">
+    <table class="fin-table fin-table--grade fin-table--cartoes">
+      <thead><tr>
+        {% if pode_enviar_lote %}<th scope="col" class="fin-col-check"><input type="checkbox" data-selecionar-todos aria-label="Selecionar todas as contas concluídas da página"></th>{% endif %}
+        <th scope="col"><a href="{% ordenar 'numero' %}" {% if ordem == 'numero' %}data-ativo="asc"{% elif ordem == '-numero' %}data-ativo="desc"{% endif %}>Conta</a> · <a href="{% ordenar 'pedido' %}" {% if ordem == 'pedido' %}data-ativo="asc"{% elif ordem == '-pedido' %}data-ativo="desc"{% endif %}>Pedido</a></th>
+        <th scope="col"><a href="{% ordenar 'obra' %}" {% if ordem == 'obra' %}data-ativo="asc"{% elif ordem == '-obra' %}data-ativo="desc"{% endif %}>Obra</a></th>
+        <th scope="col"><a href="{% ordenar 'fornecedor' %}" {% if ordem == 'fornecedor' %}data-ativo="asc"{% elif ordem == '-fornecedor' %}data-ativo="desc"{% endif %}>Fornecedor</a></th>
+        <th scope="col"><a href="{% ordenar 'parcela' %}" {% if ordem == 'parcela' %}data-ativo="asc"{% elif ordem == '-parcela' %}data-ativo="desc"{% endif %}>Parcela</a></th>
+        <th scope="col" class="fin-money"><a href="{% ordenar 'valor' %}" {% if ordem == 'valor' %}data-ativo="asc"{% elif ordem == '-valor' %}data-ativo="desc"{% endif %}>Valor</a></th>
+        <th scope="col"><a href="{% ordenar 'vencimento' %}" {% if ordem == 'vencimento' %}data-ativo="asc"{% elif ordem == '-vencimento' %}data-ativo="desc"{% endif %}>Vencimento</a></th>
+        <th scope="col">Documentos</th><th scope="col">Conferência</th><th scope="col" class="fin-col-acoes">Ação</th>
+      </tr></thead>
+      <tbody>
+        {% for titulo in page_obj %}
+        {% with situacao=titulo|situacao_conferencia %}
+        {% url 'financeiro:conferencia_detalhe' titulo.pk as conta_url %}
+        <tr>
+          {% if pode_enviar_lote %}<td class="fin-col-check" data-rotulo="Selecionar">{% if titulo.conferido_em %}<input type="checkbox" name="titulo" value="{{ titulo.pk|stringformat:'s' }}" {% include 'financeiro/_dados_selecao.html' with conta=titulo documentado=titulo.tem_documento %}>{% endif %}</td>{% endif %}
+          <td data-rotulo="Conta" class="fin-date"><div><a href="{{ conta_url }}?retorno={{ request.get_full_path|urlencode:'' }}">{{ titulo.numero }}</a><small>{{ titulo.pedido.numero|default:titulo.origem_detalhe|default:"—" }}</small></div></td>
+          <td data-rotulo="Obra">{{ titulo.obra.nome|default:"—" }}</td>
+          <td data-rotulo="Fornecedor" class="fin-main-cell"><div><strong>{{ titulo.beneficiario_exibicao }}</strong><small>{{ titulo|resumo_conta|truncatechars:80 }}</small></div></td>
+          <td data-rotulo="Parcela" class="fin-date">{{ titulo.rotulo_parcela }}</td>
+          <td data-rotulo="Valor" class="fin-money">{{ titulo.valor_liquido|moeda_br }}</td>
+          <td data-rotulo="Vencimento" class="fin-date">{% if titulo.vencimento %}<span {% if titulo.esta_vencido %}class="fin-danger-text"{% endif %}>{{ titulo.vencimento|date:"d/m/Y" }}</span>{% else %}<span class="fin-ausente">A definir</span>{% endif %}</td>
+          <td data-rotulo="Documentos">{% if titulo.tem_documento %}<span class="fin-badge fin-badge--success">Anexados</span>{% elif titulo.tem_nf_compras %}<span class="fin-badge fin-badge--info">NF em Compras</span>{% else %}<span class="fin-badge fin-badge--warning">Sem documento</span>{% endif %}</td>
+          <td data-rotulo="Conferência"><div><span class="fin-badge fin-badge--{{ situacao.classe }}">{{ situacao.rotulo }}</span><small>Resp. {% if titulo.pedido.responsavel %}{{ titulo.pedido.responsavel|nome_usuario }}{% else %}{{ titulo.criado_por|nome_usuario }}{% endif %}</small></div></td>
+          <td class="fin-col-acoes" data-rotulo=""><a class="fin-btn fin-btn--sm" href="{{ conta_url }}?retorno={{ request.get_full_path|urlencode:'' }}">{% if pode_editar %}Conferir{% else %}Consultar{% endif %}</a></td>
+        </tr>
+        {% endwith %}
+        {% empty %}<tr><td colspan="{% if pode_enviar_lote %}10{% else %}9{% endif %}" class="fin-empty"><strong>Nenhuma conta em conferência neste recorte</strong>Novas contas aparecem aqui assim que Compras emite um pedido.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pode_enviar_lote %}
+  <div class="fin-selecao">
+    {% include 'financeiro/_selecao.html' %}
+    <button class="fin-btn fin-btn--primary" type="button" data-exige-selecao data-abrir-dialogo="enviar-confirmacao" disabled>Enviar para aprovação</button>
+  </div>
+  <dialog class="fin-dialogo" id="enviar-confirmacao" aria-labelledby="enviar-titulo">
+    <div class="fin-dialogo__head"><h2 id="enviar-titulo">Enviar para aprovação</h2></div>
+    <div class="fin-dialogo__body">
+      <p><strong data-saida="quantidade">0</strong> conta(s) conferida(s), no total de <strong data-saida="total">R$ 0,00</strong>, seguirão para a fila de aprovação.</p>
+      <ul class="fin-selecionadas" data-lista-selecionada></ul>
+    </div>
+    <div class="fin-dialogo__acoes"><button class="fin-btn" type="button" data-fechar-dialogo>Voltar</button><button class="fin-btn fin-btn--primary" type="submit">Enviar para aprovação</button></div>
+  </dialog>
+  </form>
+  {% endif %}
+  {% include 'financeiro/_paginacao.html' %}
+</section>
+{% endblock %}

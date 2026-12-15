@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from compras.services.valores import formatar_moeda
 from financeiro.models import AprovacaoTituloFinanceiro, Pagamento, ProgramacaoPagamento, TituloPagar
 from financeiro.services.auditoria import registrar_evento
 
@@ -90,7 +91,7 @@ def registrar_pagamento(*, titulo, data_pagamento=None, forma=None, usuario, com
     registrar_evento(
         titulo,
         "PAGAMENTO",
-        f"Pagamento integral de R$ {valor:,.2f} registrado.",
+        f"Pagamento integral de {formatar_moeda(valor)} registrado.",
         usuario,
         {"pagamento_id": pagamento.pk, "valor_anterior": "0.00", "valor_novo": str(valor),
          "data_pagamento": data_pagamento.isoformat(), "forma": forma,
