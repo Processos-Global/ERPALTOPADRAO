@@ -227,10 +227,10 @@
     total.textContent = `R$ ${(soma / 100n).toLocaleString('pt-BR')},${String(soma % 100n).padStart(2, '0')}`;
     all.checked = marcados.length > 0 && marcados.length === elegiveis.length;
     all.indeterminate = marcados.length > 0 && !all.checked;
-    const misturadas = obrasDosTitulos(marcados).size > 1;
+    const misturadas = false;
     avisoObra.hidden = !misturadas;
     avisoObra.textContent = misturadas ? 'Selecione títulos de uma única obra por malote.' : '';
-    if (botao) botao.disabled = !marcados.length || misturadas;
+    if (botao) botao.disabled = !marcados.length;
   }
 
   all.addEventListener('change', () => {
@@ -240,7 +240,7 @@
   elegiveis.forEach(box => box.addEventListener('change', calc));
   form.addEventListener('submit', event => {
     const marcados = selecionados();
-    if (!marcados.length || obrasDosTitulos(marcados).size > 1) {
+    if (!marcados.length) {
       event.preventDefault();
       return;
     }

@@ -281,9 +281,6 @@ def relatorio_pagamento_emitir(request):
     if len(aprovacoes) != len(ids):
         messages.error(request, "Um ou mais pagamentos já foram emitidos ou não estão disponíveis. Atualize a seleção.")
         return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
-    if len({aprovacao.titulo.obra_id for aprovacao in aprovacoes}) != 1:
-        messages.error(request, "Selecione pagamentos da mesma obra. Emita as obrigações sem obra em um malote próprio.")
-        return redirect(_url_relatorios(data_inicio, data_fim, obra_ids))
     assinaturas = {}
     for aprovacao in aprovacoes:
         chave = _assinatura_documento(aprovacao.titulo)
