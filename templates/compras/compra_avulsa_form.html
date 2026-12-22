@@ -128,6 +128,8 @@
   const tpl=document.getElementById('empty-form');
 
   function bind(row){
+    // Ativa a busca por digitação (saari-select-search.js) apenas nesta tela.
+    row.querySelectorAll('select[name$="-material"]').forEach(s=>s.setAttribute('data-force-search',''));
     const button=row.querySelector('[data-remove]');
     if(!button) return;
     button.onclick=()=>{
@@ -152,6 +154,7 @@
     const r=box.lastElementChild;
     bind(r);
     total.value=i+1;
+    r.dispatchEvent(new Event('saari:preparar-selects', {bubbles:true}));
   }
 
   document.getElementById('add-item').onclick=add;
