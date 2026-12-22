@@ -247,7 +247,5 @@
         if (event.target.open) event.target.querySelectorAll(seletor).forEach(preparar);
     }, true);
     document.addEventListener('shown.bs.modal', event => event.target.querySelectorAll(seletor).forEach(preparar));
-    // Linhas inseridas dinamicamente (ex.: formsets) disparam este evento para receber a busca.
-    document.addEventListener('saari:preparar-selects', event => event.target.querySelectorAll(seletor).forEach(preparar));
     document.addEventListener('DOMContentLoaded', () => document.querySelectorAll(seletor).forEach(preparar));
 })();
