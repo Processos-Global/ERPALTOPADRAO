@@ -154,6 +154,7 @@ class FichaPdfTests(BaseExecucao):
         self.assertEqual(len(PdfReader(io.BytesIO(conteudo)).pages), 4)  # 2 fichas x 2 páginas
         resp = self.client.get(self.url("ficha_pdf"))
         self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertTrue(resp["Content-Disposition"].startswith("attachment;"))
 
     def test_etiqueta_rejeita_arquivo_que_nao_e_imagem(self):
         cam = self._caminhao("2")

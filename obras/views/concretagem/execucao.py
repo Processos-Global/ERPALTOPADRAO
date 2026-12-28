@@ -4,6 +4,8 @@ Todas as ações são POST e voltam para o detalhe na aba correspondente
 (`#aba-...`). As regras ficam nos services; aqui só há permissão, leitura
 do formulário e mensagens.
 """
+import logging
+
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
@@ -21,6 +23,8 @@ from obras.services.concretagem import campo, drive, ficha, fluxo, laudos
 from obras.services.concretagem.permissoes import gerente_required, pode_editar_concretagem, preencher_required, ver_required
 
 from .anexos import validar_arquivo
+
+logger = logging.getLogger(__name__)
 
 
 def _conc(pk):
@@ -197,10 +201,11 @@ def ficha_pdf(request, pk):
     try:
         conteudo = ficha.gerar_pdf(conc)
     except Exception:
+        logger.exception("Falha ao gerar o PDF da ficha de moldagem %s", conc.codigo)
         messages.error(request, "Não foi possível gerar a ficha de moldagem. Tente novamente.")
         return _voltar(pk, "moldagem")
     resposta = HttpResponse(conteudo, content_type="application/pdf")
-    resposta["Content-Disposition"] = f'inline; filename="{ficha.nome_arquivo(conc)}"'
+    resposta["Content-Disposition"] = f'attachment; filename="{ficha.nome_arquivo(conc)}"'
     return resposta
 
 
