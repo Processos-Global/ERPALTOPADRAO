@@ -8,10 +8,11 @@ import logging
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
 
 from obras.forms import (
     CaminhaoForm, FichaMoldagemForm, LaudoForm, SerieMoldagemForm, SobraForm, UtilizacaoForm,
@@ -19,7 +20,7 @@ from obras.forms import (
 from obras.models import (
     CaminhaoConcretagem, Concretagem, FichaMoldagem, LocalUsoObra, SerieMoldagem, SobraConcreto, UtilizacaoConcreto,
 )
-from obras.services.concretagem import campo, drive, ficha, fluxo, laudos
+from obras.services.concretagem import campo, drive, ficha, fluxo, laudos, progresso
 from obras.services.concretagem.permissoes import gerente_required, pode_editar_concretagem, preencher_required, ver_required
 
 from .anexos import validar_arquivo
@@ -195,15 +196,43 @@ def serie_salvar(request, pk, caminhao_pk):
     return _voltar(pk, "moldagem")
 
 
+def _ajax(request):
+    return request.headers.get("x-requested-with") == "XMLHttpRequest"
+
+
+def _andamento_json(conc, chave):
+    dados = progresso.ler(chave)
+    anexo_pk = dados.pop("anexo", None)
+    dados["abrir"] = reverse("obras:concretagem_anexo_abrir", args=[conc.pk, anexo_pk]) if anexo_pk else ""
+    return dados
+
+
+@require_GET
+@never_cache
+@ver_required
+def ficha_andamento(request, pk):
+    """Andamento da ficha, consultado pela tela enquanto ela é gerada."""
+    conc = _conc(pk)
+    if request.GET.get("acao") == "download":
+        return JsonResponse(_andamento_json(conc, progresso.chave_download(conc, request.user)))
+    return JsonResponse(_andamento_json(conc, progresso.chave_drive(conc)))
+
+
 @ver_required
 def ficha_pdf(request, pk):
     conc = _conc(pk)
+    chave = progresso.chave_download(conc, request.user)
+    progresso.registrar(chave, progresso.GERANDO, 5, "Montando a ficha")
     try:
-        conteudo = ficha.gerar_pdf(conc)
+        conteudo = ficha.gerar_pdf(conc, chave)
     except Exception:
+        progresso.registrar(chave, progresso.ERRO, 100, "Não foi possível gerar a ficha de moldagem.")
         logger.exception("Falha ao gerar o PDF da ficha de moldagem %s", conc.codigo)
+        if _ajax(request):
+            return JsonResponse(progresso.ler(chave), status=500)
         messages.error(request, "Não foi possível gerar a ficha de moldagem. Tente novamente.")
         return _voltar(pk, "moldagem")
+    progresso.registrar(chave, progresso.PRONTO, 100, "PDF pronto.")
     resposta = HttpResponse(conteudo, content_type="application/pdf")
     resposta["Content-Disposition"] = f'attachment; filename="{ficha.nome_arquivo(conc)}"'
     return resposta
@@ -212,7 +241,16 @@ def ficha_pdf(request, pk):
 @require_POST
 @preencher_required
 def ficha_enviar_drive(request, pk):
+    """Pela tela (AJAX) gera na própria requisição: nem todo servidor executa tarefas em segundo plano."""
     conc = _conc(pk)
+    if _ajax(request):
+        chave = progresso.chave_drive(conc)
+        if not progresso.ler(chave)["ativo"]:
+            try:
+                ficha.gerar_e_anexar(conc, request.user)
+            except Exception:
+                logger.exception("Falha ao gerar e enviar a ficha de moldagem %s", conc.codigo)
+        return JsonResponse(_andamento_json(conc, chave))
     ficha.agendar_geracao(conc, request.user)
     messages.success(request, "A ficha de moldagem está sendo gerada e enviada ao Drive em segundo plano. Pode continuar usando o sistema.")
     return _voltar(pk, "moldagem")
@@ -375,6 +413,7 @@ def contexto_execucao(request, conc, pode_preencher, eh_gerente):
         "execucao_aberta": editavel,
         "moldagem_editavel": moldagem_editavel,
         "pendencias_finalizar": campo.pendencias_finalizar(conc) if conc.status == S.CONFIRMADA else [],
+        "ficha_andamento_ativo": progresso.ler(progresso.chave_drive(conc))["ativo"],
         "fichas_pdf": [a for a in anexos if a.etapa == "FICHA_MOLDAGEM"],
         "laudos_idade": linhas_laudo,
         "pode_lancar_laudo": pode_preencher and laudos.pode_lancar(conc),

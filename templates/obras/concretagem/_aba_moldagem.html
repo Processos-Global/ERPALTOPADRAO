@@ -3,9 +3,14 @@
   <div class="op-panel-head"><div><h2>Ficha de moldagem de CP's (SENAI)</h2><span class="op-muted">O PDF sai no modelo oficial, com 5 caminhões por folha</span></div>
     <div class="cc-acoes">
       {% if conc.drive_pasta_id %}<a class="op-btn secondary sm" href="{% url 'obras:concretagem_pasta_drive' conc.pk 'FICHA_MOLDAGEM' %}" target="_blank" rel="noopener">📁 Pasta no Drive</a>{% endif %}
-      <a class="op-btn secondary sm" href="{% url 'obras:concretagem_ficha_pdf' conc.pk %}" data-download>Baixar PDF</a>
-      {% if pode_preencher and caminhoes %}<form method="post" action="{% url 'obras:concretagem_ficha_drive' conc.pk %}">{% csrf_token %}<button class="op-btn sm" type="submit">Gerar e enviar ao Drive</button></form>{% endif %}
+      <a class="op-btn secondary sm" href="{% url 'obras:concretagem_ficha_pdf' conc.pk %}" data-download data-ficha-baixar>Baixar PDF</a>
+      {% if pode_preencher and caminhoes %}<form method="post" action="{% url 'obras:concretagem_ficha_drive' conc.pk %}" data-no-loading data-ficha-drive>{% csrf_token %}<button class="op-btn sm" type="submit">Gerar e enviar ao Drive</button></form>{% endif %}
     </div>
+  </div>
+  <div class="op-panel-body cc-andamento" data-ficha-andamento data-url="{% url 'obras:concretagem_ficha_andamento' conc.pk %}" hidden>
+    <div class="cc-andamento-linha"><strong data-texto role="status"></strong><span class="op-muted" data-tempo></span></div>
+    <progress max="100" value="0" aria-label="Andamento da ficha de moldagem"></progress>
+    <div class="cc-acoes" data-final hidden><a class="op-btn secondary sm" data-abrir target="_blank" rel="noopener" hidden>Abrir ficha</a></div>
   </div>
   {% if fichas_pdf %}
   <ul class="cc-list">{% for a in fichas_pdf %}<li><div>{% if a.no_drive %}<a href="{% url 'obras:concretagem_pasta_drive' conc.pk 'FICHA_MOLDAGEM' %}" target="_blank" rel="noopener" title="Abrir a pasta da ficha no Drive">📁 {{ a.nome_original }}</a>{% else %}<a href="{% url 'obras:concretagem_anexo_abrir' conc.pk a.pk %}" target="_blank" rel="noopener">{{ a.nome_original }}</a>{% endif %}<small>{{ a.criado_em|date:"d/m/Y H:i" }} · {% include "obras/concretagem/_status_drive.html" %}</small></div>
@@ -138,5 +143,61 @@
       input.value='';proxima();
     });
   });
+})();
+</script>
+<script>
+(function(){
+  /* Andamento da ficha: o clique gera o PDF e, enquanto isso, a tela consulta em que caminhão está. */
+  var box=document.querySelector('[data-ficha-andamento]');if(!box)return;
+  var barra=box.querySelector('progress'),texto=box.querySelector('[data-texto]'),tempo=box.querySelector('[data-tempo]'),
+      final=box.querySelector('[data-final]'),abrir=box.querySelector('[data-abrir]'),
+      baixar=document.querySelector('[data-ficha-baixar]'),form=document.querySelector('[data-ficha-drive]'),
+      ocupado=false,rodada=0,relogio=null;
+  var AJAX={'X-Requested-With':'XMLHttpRequest'};
+  function mostrar(d){if(d.texto)texto.textContent=d.texto;barra.value=d.percentual||0;}
+  function travar(sim){ocupado=sim;var b=form&&form.querySelector('button');if(b)b.disabled=sim;if(baixar)baixar.setAttribute('aria-disabled',sim?'true':'false');}
+  function iniciar(){
+    var inicio=Date.now();rodada++;travar(true);box.hidden=false;final.hidden=true;box.classList.remove('erro');
+    mostrar({texto:'Iniciando…',percentual:0});tempo.textContent='0 s';
+    clearInterval(relogio);relogio=setInterval(function(){tempo.textContent=Math.round((Date.now()-inicio)/1000)+' s';},1000);
+    return rodada;
+  }
+  function terminar(d){
+    rodada++;clearInterval(relogio);travar(false);mostrar({texto:d.texto,percentual:100});
+    box.classList.toggle('erro',d.estado!=='PRONTO');
+    abrir.hidden=!d.abrir;final.hidden=!d.abrir;if(d.abrir)abrir.href=d.abrir;
+  }
+  function falhou(){terminar({estado:'ERRO',texto:'O servidor não concluiu a geração. Tente novamente.'});}
+  /* `esperar`: não há resposta do clique para aguardar; o fim vem da própria consulta. */
+  function consultar(acao,minha,esperar){
+    fetch(box.dataset.url+'?acao='+acao,{headers:AJAX}).then(function(r){return r.json();}).then(function(d){
+      if(minha!==rodada)return;
+      if(d.ativo)mostrar(d);else if(esperar){terminar(d);return;}
+      setTimeout(function(){if(minha===rodada)consultar(acao,minha,esperar);},1000);
+    }).catch(function(){setTimeout(function(){if(minha===rodada)consultar(acao,minha,esperar);},3000);});
+  }
+  function depois(acao,minha){setTimeout(function(){if(minha===rodada)consultar(acao,minha,false);},500);}
+  if(form)form.addEventListener('submit',function(e){
+    e.preventDefault();if(ocupado)return;
+    var dados=new FormData(form),minha=iniciar();depois('drive',minha);
+    fetch(form.action,{method:'POST',body:dados,headers:AJAX}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
+      if(d.ativo){rodada++;consultar('drive',rodada,true);}else terminar(d);
+    }).catch(falhou);
+  });
+  if(baixar)baixar.addEventListener('click',function(e){
+    if(e.ctrlKey||e.metaKey||e.shiftKey)return;
+    e.preventDefault();if(ocupado)return;
+    var minha=iniciar();depois('download',minha);
+    fetch(baixar.href,{headers:AJAX}).then(function(r){
+      if(!r.ok||(r.headers.get('Content-Type')||'').indexOf('application/pdf')!==0)throw 0;
+      return r.blob();
+    }).then(function(blob){
+      var url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download='FICHA DE MOLDAGEM SENAI - {{ conc.codigo|escapejs }}.pdf';document.body.appendChild(a);a.click();a.remove();
+      setTimeout(function(){URL.revokeObjectURL(url);},60000);
+      terminar({estado:'PRONTO',texto:'PDF pronto. O download começou.'});
+    }).catch(falhou);
+  });
+  {% if ficha_andamento_ativo %}consultar('drive',iniciar(),true);{% endif %}
 })();
 </script>
