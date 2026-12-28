@@ -3,7 +3,7 @@
   <div class="op-panel-head"><div><h2>Ficha de moldagem de CP's (SENAI)</h2><span class="op-muted">O PDF sai no modelo oficial, com 5 caminhões por folha</span></div>
     <div class="cc-acoes">
       {% if conc.drive_pasta_id %}<a class="op-btn secondary sm" href="{% url 'obras:concretagem_pasta_drive' conc.pk 'FICHA_MOLDAGEM' %}" target="_blank" rel="noopener">📁 Pasta no Drive</a>{% endif %}
-      <a class="op-btn secondary sm" href="{% url 'obras:concretagem_ficha_pdf' conc.pk %}" target="_blank" rel="noopener">Ver PDF</a>
+      <a class="op-btn secondary sm" href="{% url 'obras:concretagem_ficha_pdf' conc.pk %}" data-download>Baixar PDF</a>
       {% if pode_preencher and caminhoes %}<form method="post" action="{% url 'obras:concretagem_ficha_drive' conc.pk %}">{% csrf_token %}<button class="op-btn sm" type="submit">Gerar e enviar ao Drive</button></form>{% endif %}
     </div>
   </div>
