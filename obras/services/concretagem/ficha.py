@@ -20,12 +20,14 @@ from reportlab.pdfgen import canvas
 from cadastros.models import DadosEmpresa
 from obras.models import AnexoConcretagem, FichaMoldagem
 
-from . import drive
+from . import drive, progresso
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[2] / "recursos" / "concretagem" / "ficha_moldagem_senai.pdf"
 SERIES_POR_FICHA = 5
+# Foto de celular em tamanho original deixa a geração lenta a ponto de o servidor derrubar a página.
+LADO_MAXIMO_ETIQUETA = 1200
 _PAGE_H = 596.04
 _PAGE_W = 842.04
 
@@ -166,9 +168,12 @@ def _overlay_pagina1(c, conc, ficha, caminhoes):
 
 
 def _imagem_etiqueta(anexo):
-    """Abre a foto (local ou do Drive), aplica EXIF e deixa deitada. None se falhar."""
+    """Abre a foto (local ou do Drive), reduz, aplica EXIF e deixa deitada. None se falhar."""
     try:
         im = Image.open(io.BytesIO(drive.ler_bytes(anexo)))
+        limite = (LADO_MAXIMO_ETIQUETA, LADO_MAXIMO_ETIQUETA)
+        im.draft("RGB", limite)  # JPEG já é decodificado menor
+        im.thumbnail(limite)
         im = ImageOps.exif_transpose(im)
         if im.height > im.width:
             im = im.transpose(Image.Transpose.ROTATE_90)
@@ -179,7 +184,19 @@ def _imagem_etiqueta(anexo):
         return None
 
 
-def _overlay_pagina2(c, conc, ficha, caminhoes):
+def _jpeg(im):
+    """JPEG em memória: o PDF guarda a foto comprimida, em vez dos pixels brutos."""
+    if im.mode != "RGB":
+        rgba = im.convert("RGBA")
+        im = Image.new("RGB", rgba.size, "white")
+        im.paste(rgba, mask=rgba.getchannel("A"))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=85)
+    buf.seek(0)
+    return ImageReader(buf)
+
+
+def _overlay_pagina2(c, conc, ficha, caminhoes, avisar=None):
     _draw(c, 100, 61.5, _empresa(conc, ficha))
     data = ficha.data or conc.data_programada
     if data:
@@ -187,6 +204,8 @@ def _overlay_pagina2(c, conc, ficha, caminhoes):
         _draw(c, 738, 61.5, data.strftime("%m"))
         _draw(c, 768, 61.5, data.strftime("%Y"))
     for posicao, cam in enumerate(caminhoes[:SERIES_POR_FICHA], start=1):
+        if avisar:
+            avisar(cam)
         x0, y0, x1, y1 = _SERIE2_BOX[posicao]
         etiquetas = list(
             AnexoConcretagem.objects.filter(caminhao=cam, etapa="ETIQUETA_CP", ativo=True).order_by("criado_em", "id")
@@ -202,8 +221,8 @@ def _overlay_pagina2(c, conc, ficha, caminhoes):
             for im in imagens:
                 escala = min(slot_w / im.width, slot_h / im.height)
                 w, h = im.width * escala, im.height * escala
-                c.drawImage(ImageReader(im), cursor, _y(y0 + margem_topo + h), width=w, height=h,
-                            preserveAspectRatio=True, mask="auto")
+                c.drawImage(_jpeg(im), cursor, _y(y0 + margem_topo + h), width=w, height=h,
+                            preserveAspectRatio=True)
                 cursor += slot_w + margem_lat
         else:
             texto = cam.serie_moldagem.identificacao_amostra or ""
@@ -213,13 +232,13 @@ def _overlay_pagina2(c, conc, ficha, caminhoes):
                     _draw(c, x0 + 4, y0 + 16 + i * 12, linha, size=_SIZE_CAMPO_PEQUENO)
 
 
-def _paginas(conc, ficha, caminhoes):
+def _paginas(conc, ficha, caminhoes, avisar=None):
     reader = PdfReader(str(TEMPLATE_PATH))
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(_PAGE_W, _PAGE_H))
     _overlay_pagina1(c, conc, ficha, caminhoes)
     c.showPage()
-    _overlay_pagina2(c, conc, ficha, caminhoes)
+    _overlay_pagina2(c, conc, ficha, caminhoes, avisar)
     c.showPage()
     c.save()
     buf.seek(0)
@@ -232,16 +251,24 @@ def _paginas(conc, ficha, caminhoes):
     return paginas
 
 
-def gerar_pdf(conc):
-    """PDF completo da ficha (2 páginas por grupo de 5 caminhões)."""
+def gerar_pdf(conc, chave=None):
+    """PDF completo da ficha (2 páginas por grupo de 5 caminhões). `chave` registra o andamento para a tela."""
     if not TEMPLATE_PATH.exists():
         raise FileNotFoundError(f"Modelo da ficha não encontrado em {TEMPLATE_PATH}")
     ficha, _ = FichaMoldagem.objects.get_or_create(concretagem=conc)
     caminhoes = list(conc.caminhoes.filter(ativo=True).select_related("serie_moldagem").order_by("ordem"))
     grupos = [caminhoes[i:i + SERIES_POR_FICHA] for i in range(0, len(caminhoes), SERIES_POR_FICHA)] or [[]]
+    posicoes = {cam.pk: i for i, cam in enumerate(caminhoes)}
+
+    def avisar(cam):
+        if chave:
+            i = posicoes[cam.pk]
+            progresso.registrar(chave, progresso.GERANDO, 5 + 70 * i // len(caminhoes),
+                                f"Montando o caminhão {i + 1} de {len(caminhoes)}")
+
     writer = PdfWriter()
     for grupo in grupos:
-        for page in _paginas(conc, ficha, grupo):
+        for page in _paginas(conc, ficha, grupo, avisar):
             writer.add_page(page)
     out = io.BytesIO()
     writer.write(out)
@@ -254,11 +281,28 @@ def nome_arquivo(conc):
 
 def gerar_e_anexar(conc, usuario):
     """Gera o PDF e manda ao Drive (03 Moldagem CPs), substituindo a versão anterior no sistema."""
-    conteudo = gerar_pdf(conc)
-    conc.anexos.filter(etapa="FICHA_MOLDAGEM", ativo=True).update(ativo=False)
-    return drive.criar_anexo(
-        conc, "FICHA_MOLDAGEM", conteudo, usuario, nome=nome_arquivo(conc), conteudo_tipo="application/pdf",
-    )
+    chave = progresso.chave_drive(conc)
+    progresso.registrar(chave, progresso.GERANDO, 5, "Montando a ficha")
+    try:
+        conteudo = gerar_pdf(conc, chave)
+        progresso.registrar(chave, progresso.ENVIANDO, 80, "Enviando ao Drive")
+        conc.anexos.filter(etapa="FICHA_MOLDAGEM", ativo=True).update(ativo=False)
+        anexo = drive.criar_anexo(
+            conc, "FICHA_MOLDAGEM", conteudo, usuario, nome=nome_arquivo(conc), conteudo_tipo="application/pdf",
+            agendar=False,
+        )
+        enviado = drive.enviar_anexo(anexo)
+    except Exception:
+        progresso.registrar(chave, progresso.ERRO, 100, "Não foi possível gerar a ficha de moldagem.")
+        raise
+    if enviado:
+        progresso.registrar(chave, progresso.PRONTO, 100, "Ficha gerada e enviada ao Drive.", anexo=anexo.pk)
+    elif not drive.drive_habilitado():
+        progresso.registrar(chave, progresso.PRONTO, 100, "Ficha gerada. O envio ao Drive está desligado.", anexo=anexo.pk)
+    else:
+        progresso.registrar(chave, progresso.ERRO, 100,
+                            "Ficha gerada, mas o envio ao Drive falhou. Ela ficou guardada no sistema.", anexo=anexo.pk)
+    return anexo
 
 
 def _gerar_por_id(conc_id, usuario_id):
@@ -273,4 +317,5 @@ def _gerar_por_id(conc_id, usuario_id):
 
 def agendar_geracao(conc, usuario):
     """Gera a ficha e manda ao Drive sem prender a tela (baixar etiquetas do Drive pode demorar)."""
+    progresso.registrar(progresso.chave_drive(conc), progresso.FILA, 0, "Aguardando para começar")
     drive.em_segundo_plano(_gerar_por_id, conc.pk, getattr(usuario, "pk", None))

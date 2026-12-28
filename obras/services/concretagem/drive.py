@@ -212,10 +212,11 @@ def agendar_envio(anexo_ids):
         em_segundo_plano(_enviar_lote, ids)
 
 
-def criar_anexo(conc, etapa, arquivo, usuario, caminhao=None, laudo=None, descricao="", nome=None, conteudo_tipo=None):
+def criar_anexo(conc, etapa, arquivo, usuario, caminhao=None, laudo=None, descricao="", nome=None, conteudo_tipo=None,
+                agendar=True):
     """Grava o temporário (armazenamento privado) e agenda o envio ao Drive em segundo plano.
 
-    `arquivo` pode ser um UploadedFile ou bytes (com `nome` e `conteudo_tipo`).
+    Com `agendar=False`, quem chama faz o envio. `arquivo` pode ser um UploadedFile ou bytes (com `nome` e `conteudo_tipo`).
     """
     from obras.models import AnexoConcretagem
 
@@ -236,7 +237,7 @@ def criar_anexo(conc, etapa, arquivo, usuario, caminhao=None, laudo=None, descri
     )
     anexo.arquivo.save(nome_original, conteudo, save=False)
     anexo.save()
-    if etapa not in ETAPAS_SEM_DRIVE:
+    if agendar and etapa not in ETAPAS_SEM_DRIVE:
         agendar_envio([anexo.pk])
     return anexo
 

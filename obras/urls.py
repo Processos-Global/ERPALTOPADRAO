@@ -87,6 +87,7 @@ urlpatterns = [
     path("concretagem/<int:pk>/ficha/cabecalho/", conc.execucao.ficha_cabecalho_salvar, name="concretagem_ficha_cabecalho"),
     path("concretagem/<int:pk>/ficha/serie/<int:caminhao_pk>/", conc.execucao.serie_salvar, name="concretagem_serie_salvar"),
     path("concretagem/<int:pk>/ficha/pdf/", conc.execucao.ficha_pdf, name="concretagem_ficha_pdf"),
+    path("concretagem/<int:pk>/ficha/andamento/", conc.execucao.ficha_andamento, name="concretagem_ficha_andamento"),
     path("concretagem/<int:pk>/ficha/enviar-drive/", conc.execucao.ficha_enviar_drive, name="concretagem_ficha_drive"),
     # Controle tecnológico
     path("concretagem/<int:pk>/cps-enviados/", conc.execucao.cps_enviados, name="concretagem_cps_enviados"),

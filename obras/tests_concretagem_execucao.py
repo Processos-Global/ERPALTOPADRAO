@@ -8,13 +8,14 @@ from unittest import mock
 
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.urls import reverse
 from PIL import Image
 
 from obras.models import (
-    AnexoConcretagem, CaminhaoConcretagem, Concretagem, LaudoConcretagem, SobraConcreto, UtilizacaoConcreto,
+    AnexoConcretagem, CaminhaoConcretagem, Concretagem, FichaMoldagem, LaudoConcretagem, SobraConcreto, UtilizacaoConcreto,
 )
-from obras.services.concretagem import campo, drive, ficha, fluxo
+from obras.services.concretagem import campo, drive, ficha, fluxo, progresso
 from obras.tests_concretagem import BaseConcretagem
 from usuarios.models import Notificacao
 
@@ -156,11 +157,91 @@ class FichaPdfTests(BaseExecucao):
         self.assertEqual(resp["Content-Type"], "application/pdf")
         self.assertTrue(resp["Content-Disposition"].startswith("attachment;"))
 
+    def test_foto_grande_da_etiqueta_e_reduzida_e_respeita_orientacao(self):
+        exif = Image.Exif()
+        exif[0x0112] = 6  # celular em pé: pixels deitados, girar 90°
+        buf = io.BytesIO()
+        Image.new("RGB", (3000, 4000), (200, 30, 30)).save(buf, "JPEG", exif=exif)
+        with mock.patch.object(drive, "ler_bytes", return_value=buf.getvalue()):
+            im = ficha._imagem_etiqueta(mock.Mock(pk=1))
+        self.assertEqual(im.size, (1200, 900))
+
+    def test_foto_transparente_entra_na_ficha(self):
+        self.assertEqual(ficha._jpeg(Image.new("RGBA", (60, 30), (0, 0, 0, 0))).getSize(), (60, 30))
+
     def test_etiqueta_rejeita_arquivo_que_nao_e_imagem(self):
         cam = self._caminhao("2")
         falso = SimpleUploadedFile("x.png", b"nao sou imagem", content_type="image/png")
         self.client.post(self.url("serie_salvar", cam.pk), {"etiquetas": [falso]})
         self.assertFalse(AnexoConcretagem.objects.filter(etapa="ETIQUETA_CP").exists())
+
+
+class FichaAndamentoTests(BaseExecucao):
+    AJAX = {"HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}
+
+    def setUp(self):
+        super().setUp()
+        progresso._cache().clear()
+
+    def test_mostra_cada_caminhao_e_conclui_com_mais_de_cinco(self):
+        for _ in range(6):
+            cam = self._caminhao("2")
+            self._serie_completa(cam)
+        with mock.patch.object(progresso, "registrar", wraps=progresso.registrar) as registrar:
+            resp = self.client.post(self.url("ficha_drive"), **self.AJAX)
+        textos = [c.args[3] for c in registrar.call_args_list]
+        self.assertIn("Montando o caminhão 1 de 6", textos)
+        self.assertIn("Montando o caminhão 6 de 6", textos)
+        self.assertEqual(resp.json()["estado"], "PRONTO")
+        self.assertTrue(resp.json()["abrir"])
+        self.assertEqual(self.client.get(self.url("ficha_andamento")).json()["estado"], "PRONTO")
+
+    def test_erro_na_geracao_aparece_no_andamento(self):
+        with mock.patch.object(ficha, "_paginas", side_effect=RuntimeError("x")), self.assertLogs(level="ERROR"):
+            envio = self.client.post(self.url("ficha_drive"), **self.AJAX)
+            download = self.client.get(self.url("ficha_pdf"), **self.AJAX)
+        self.assertEqual(envio.json()["estado"], "ERRO")
+        self.assertEqual(download.status_code, 500)
+        self.assertEqual(self.client.get(self.url("ficha_andamento") + "?acao=download").json()["estado"], "ERRO")
+
+    def test_falha_do_drive_mantem_a_ficha(self):
+        with mock.patch.object(drive, "drive_habilitado", return_value=True), \
+                mock.patch.object(drive, "garantir_pasta", return_value=False), self.assertLogs(level="ERROR"):
+            dados = self.client.post(self.url("ficha_drive"), **self.AJAX).json()
+        self.assertEqual(dados["estado"], "ERRO")
+        self.assertTrue(dados["abrir"])
+
+    def test_geracao_em_andamento_nao_duplica(self):
+        progresso.registrar(progresso.chave_drive(self.conc), progresso.GERANDO, 40, "Montando")
+        with mock.patch.object(ficha, "gerar_e_anexar") as gerar:
+            dados = self.client.post(self.url("ficha_drive"), **self.AJAX).json()
+        gerar.assert_not_called()
+        self.assertTrue(dados["ativo"])
+
+    def test_geracao_parada_libera_nova_tentativa(self):
+        chave = progresso.chave_drive(self.conc)
+        progresso.registrar(chave, progresso.FILA, 0, "Aguardando")
+        with mock.patch.object(progresso.time, "time", return_value=progresso.time.time() + progresso.PARADO_APOS + 5):
+            dados = progresso.ler(chave)
+        self.assertTrue(dados["parado"])
+        self.assertFalse(dados["ativo"])
+
+
+class DiagnosticoFichaTests(BaseExecucao):
+    def _rodar(self):
+        saida = io.StringIO()
+        call_command("diagnosticar_ficha", self.conc.codigo, stdout=saida)
+        return saida.getvalue()
+
+    def test_gera_relatorio_sem_gravar_no_banco(self):
+        texto = self._rodar()
+        self.assertIn("PDF gerado", texto)
+        self.assertFalse(FichaMoldagem.objects.filter(concretagem=self.conc).exists())
+
+    def test_erro_da_geracao_aparece_no_resultado(self):
+        with mock.patch.object(ficha, "_paginas", side_effect=RuntimeError("motivo real")):
+            resultado = self._rodar().split("=== RESULTADO ===")[1]
+        self.assertIn("motivo real", resultado)
 
 
 class DriveAnexoTests(BaseExecucao):
