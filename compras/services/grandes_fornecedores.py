@@ -778,7 +778,7 @@ def _materializar_para_pedido(*, fluxo, usuario):
 @transaction.atomic
 def decidir_aprovacao(*, processo, decisao, usuario, observacao=""):
     fluxo = obter_ou_criar_fluxo(processo)
-    if processo.etapa_atual != processo.Etapa.APROVACAO:
+    if processo.etapa_atual != processo.Etapa.APROVACAO or processo.status == processo.Status.CANCELADO:
         raise ValidationError("O processo não está aguardando aprovação.")
     if decisao not in AprovacaoCompra.Decisao.values:
         raise ValidationError("Decisão inválida.")

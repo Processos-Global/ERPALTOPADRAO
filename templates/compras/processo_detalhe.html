@@ -1214,17 +1214,19 @@
 
     <div class="pc-hero-actions">
       <a class="cp-btn" href="{{ voltar_url }}">Voltar</a>
-      {% if processo.status != 'REPROVADO' %}
+      {% if processo.status != 'REPROVADO' and processo.status != 'CANCELADO' %}
         <button type="button" class="cp-btn cp-btn--primary pc-current-step-btn" data-open-tab="{% if processo.etapa_atual == 'COTACAO' %}cotacao{% elif processo.etapa_atual == 'COMPATIBILIZACAO' %}comparacao{% elif processo.etapa_atual == 'NEGOCIACAO' %}negociacao{% elif processo.etapa_atual == 'APROVACAO' %}aprovacao{% else %}pedido{% endif %}">Ir para etapa atual</button>
       {% endif %}
       <span class="pc-status">{{ processo.get_status_display }}</span>
-      {% if processo.status != 'REPROVADO' %}
+      {% if processo.status != 'REPROVADO' and processo.status != 'CANCELADO' %}
         {% if processo.etapa_atual == 'COMPATIBILIZACAO' or processo.etapa_atual == 'NEGOCIACAO' or processo.etapa_atual == 'APROVACAO' %}
           <form method="post" action="{% url 'compras:retornar_etapa' processo.pk %}" onsubmit="return confirm('Retornar o processo para a etapa anterior? Os dados serão preservados, mas os envios de etapa serão reabertos.');">{% csrf_token %}<button type="submit" class="cp-btn">Retornar etapa</button></form>
         {% endif %}
       {% endif %}
     </div>
   </header>
+
+  {% include "compras/_cancelar_processo.html" %}
 
   <section class="cp-section" aria-label="Prazos do processo"><div class="cp-section__body">
     <strong>Prazo da etapa: {{ sla.etapa.rotulo }}</strong>
@@ -2258,6 +2260,8 @@
           <div class="pc-note pc-note--danger">
             <strong>Compra reprovada.</strong> Este processo foi encerrado pelo gestor e nenhum pedido foi gerado.
           </div>
+        {% elif processo.status == 'CANCELADO' %}
+          <div class="pc-note pc-note--danger"><strong>Processo cancelado.</strong> Não há aprovação pendente.</div>
         {% elif cotacoes_em_aprovacao and permissoes_compras.pode_aprovar and form_aprovacao %}
           <form method="post" action="{% url 'compras:aprovar' processo.pk %}" data-aprovacao-form>
             {% csrf_token %}

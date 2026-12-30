@@ -327,7 +327,7 @@ def decidir_aprovacao(processo, usuario, decisao, observacao="", selecoes=None):
     REPROVADO: encerra sem gerar pedido.
     """
     p = ProcessoCompra.objects.select_for_update().get(pk=processo.pk)
-    if p.etapa_atual != p.Etapa.APROVACAO:
+    if p.etapa_atual != p.Etapa.APROVACAO or p.status == p.Status.CANCELADO:
         raise ValidationError("O processo não está aguardando aprovação.")
     if decisao not in AprovacaoCompra.Decisao.values:
         raise ValidationError("Decisão de aprovação inválida.")

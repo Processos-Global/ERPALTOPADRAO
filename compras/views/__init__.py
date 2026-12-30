@@ -45,6 +45,7 @@ from .acoes import (
     acao_receber_pedido,
     acao_corrigir_documentacao_recebimento,
     acao_cancelar_pedido,
+    acao_cancelar_processo,
 )
 
 

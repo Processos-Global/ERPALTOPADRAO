@@ -1253,11 +1253,12 @@ def detalhe_processo(
     compatibilizacoes_forms = []
     form_decisao_lote = None
 
-    fase_comercial_aberta = processo.etapa_atual in {
+    processo_cancelado = processo.status == ProcessoCompra.Status.CANCELADO
+    fase_comercial_aberta = not processo_cancelado and processo.etapa_atual in {
         ProcessoCompra.Etapa.COTACAO, ProcessoCompra.Etapa.COMPATIBILIZACAO,
         ProcessoCompra.Etapa.NEGOCIACAO, ProcessoCompra.Etapa.APROVACAO,
     }
-    fase_analise_aberta = processo.etapa_atual in {
+    fase_analise_aberta = not processo_cancelado and processo.etapa_atual in {
         ProcessoCompra.Etapa.COMPATIBILIZACAO, ProcessoCompra.Etapa.NEGOCIACAO, ProcessoCompra.Etapa.APROVACAO,
     }
 
@@ -1326,6 +1327,7 @@ def detalhe_processo(
             possui_saldo_pendente
         ),
         "fase_comercial_aberta": fase_comercial_aberta,
+        "pode_cancelar_processo": permissoes_compras["pode_cancelar_pedidos"],
         "fase_analise_aberta": fase_analise_aberta,
         "exige_compatibilizacao": exige_compatibilizacao,
         "cotacoes_em_aprovacao": cotacoes_em_aprovacao,
