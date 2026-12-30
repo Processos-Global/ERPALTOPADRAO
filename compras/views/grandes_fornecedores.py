@@ -227,6 +227,7 @@ def matriz_grande_fornecedor(request, pk):
             "decisoes": AprovacaoCompra.Decisao,
             "gatilhos": ParcelaGrandeFornecedor.Gatilho.choices,
             "pode_editar": pode_editar,
+            "pode_cancelar_processo": possui_acao_compras(request.user, AcaoCompra.CANCELAR_PEDIDOS),
             "pode_aprovar": possui_acao_compras(request.user, AcaoCompra.APROVAR),
             "qtd_fornecedores_escolhidos": len(fornecedores_escolhidos),
             "valor_escolhido": valor_escolhido,

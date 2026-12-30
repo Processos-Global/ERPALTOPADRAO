@@ -52,7 +52,7 @@ def processo_em_fase_comercial(processo):
     tecnicamente aprovadas podem ser negociadas sem aguardar os demais
     fornecedores. O mapa só é congelado quando segue para APROVAÇÃO.
     """
-    return processo.etapa_atual in {
+    return processo.status != processo.Status.CANCELADO and processo.etapa_atual in {
         processo.Etapa.COTACAO,
         processo.Etapa.COMPATIBILIZACAO,
         processo.Etapa.NEGOCIACAO,
@@ -62,7 +62,7 @@ def processo_em_fase_comercial(processo):
 
 def processo_em_analise_ou_negociacao(processo):
     """Fase em que uma oferta já pode receber decisão técnica/comercial."""
-    return processo.etapa_atual in {
+    return processo.status != processo.Status.CANCELADO and processo.etapa_atual in {
         processo.Etapa.COMPATIBILIZACAO,
         processo.Etapa.NEGOCIACAO,
         processo.Etapa.APROVACAO,

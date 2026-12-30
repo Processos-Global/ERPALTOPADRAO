@@ -862,6 +862,8 @@
         </div>
     </header>
 
+    {% include "compras/_cancelar_processo.html" %}
+
     <div class="cp-card" style="padding:12px;margin-bottom:12px"><strong>Prazo da etapa: {{ sla.etapa.rotulo }}</strong>{% if sla.etapa.limite %} · limite {{ sla.etapa.limite|date:'d/m/Y' }}{% endif %}{% if sla.etapa.atraso %} · {{ sla.etapa.atraso }} dias de atraso{% endif %}<div>Prazo geral: {{ sla.geral.rotulo }}{% if sla.geral.limite %} · limite {{ sla.geral.limite|date:'d/m/Y' }}{% endif %}</div></div>
     <div class="gf-flow">
         <span class="gf-step {% if processo.etapa_atual == 'COMPATIBILIZACAO' %}is-active{% else %}is-done{% endif %}">
@@ -1326,7 +1328,7 @@
         </div>
     </section>
 
-    {% if processo.etapa_atual == 'APROVACAO' and pode_aprovar %}
+    {% if processo.etapa_atual == 'APROVACAO' and processo.status != 'CANCELADO' and pode_aprovar %}
         <section class="cp-section">
             <div class="cp-section__head">
                 <strong>Decisão do gestor</strong>

@@ -58,7 +58,7 @@ from compras.services.pedidos import (
     gerar_pedidos, registrar_recebimento,
 )
 from compras.services.permissoes import compras_acao_required, possui_acao_compras
-from compras.services.processos import editar_necessidade, excluir_necessidade, incluir_necessidade
+from compras.services.processos import cancelar_processo, editar_necessidade, excluir_necessidade, incluir_necessidade
 from compras.services.solicitacoes_cotacao import criar_e_marcar_solicitacao_enviada, marcar_solicitacao_enviada
 
 
@@ -664,6 +664,18 @@ def acao_devolver_cotacao_negociacao(request, pk, cotacao_id):
         except ValidationError as exc:
             _erro(request, exc)
     resposta = _voltar(processo); resposta["Location"] += "#aprovacao"; return resposta
+
+
+@compras_acao_required(AcaoCompra.CANCELAR_PEDIDOS)
+@require_POST
+def acao_cancelar_processo(request, pk):
+    processo = _processo(pk)
+    try:
+        cancelar_processo(processo=processo, usuario=request.user, motivo=request.POST.get("motivo", ""))
+        messages.success(request, f"Processo {processo.numero} cancelado.")
+    except ValidationError as exc:
+        _erro(request, exc)
+    return _voltar(processo)
 
 
 @login_required

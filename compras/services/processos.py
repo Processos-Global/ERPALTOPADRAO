@@ -3,8 +3,9 @@ from decimal import Decimal, InvalidOperation
 from django.core.exceptions import ValidationError
 from django.core.validators import DecimalValidator
 from django.db import transaction
+from django.utils import timezone
 
-from compras.models import NecessidadeCompra, ProcessoCompra, ReservaEstoqueCompra
+from compras.models import ContratoCompra, NecessidadeCompra, PedidoCompra, ProcessoCompra, ReservaEstoqueCompra
 
 from .auditoria import registrar_evento
 from .numeracao import gerar_numero
@@ -320,6 +321,54 @@ def criar_processo_avulso(*, obra, apropriacao, titulo, usuario, itens, comprado
     if iniciar_cotacao:
         notificar_novo_processo_para_cotacao(processo)
     return processo
+
+
+@transaction.atomic
+def cancelar_processo(*, processo, usuario, motivo):
+    """Encerra o processo sem apagar itens, propostas ou histórico."""
+    motivo = (motivo or "").strip()
+    if not motivo:
+        raise ValidationError("Informe o motivo do cancelamento do processo.")
+    # O mesmo bloqueio usado na emissão impede gerar pedido durante o cancelamento.
+    p = ProcessoCompra.objects.select_for_update().get(pk=processo.pk)
+    if p.status == p.Status.CANCELADO:
+        raise ValidationError("Este processo já está cancelado.")
+    if p.status == p.Status.REPROVADO:
+        raise ValidationError("Este processo já foi encerrado por reprovação.")
+    pedidos = list(
+        p.pedidos.exclude(status=PedidoCompra.Status.CANCELADO).order_by("numero").values_list("numero", flat=True)
+    )
+    if pedidos:
+        raise ValidationError(
+            f"O processo possui pedido ativo ({', '.join(pedidos)}). Cancele o pedido antes de cancelar o processo."
+        )
+    contratos = list(
+        p.contratos.filter(status__in=[
+            ContratoCompra.Status.AGUARDANDO_APROVACAO, ContratoCompra.Status.APROVADO,
+            ContratoCompra.Status.AGUARDANDO_ASSINATURA, ContratoCompra.Status.ASSINADO,
+        ]).order_by("numero").values_list("numero", flat=True)
+    )
+    if contratos:
+        raise ValidationError(
+            f"O processo possui contrato em andamento ou assinado ({', '.join(contratos)}) e não pode ser cancelado."
+        )
+
+    agora = timezone.now()
+    p.adjudicacoes.filter(cancelada=False).update(
+        cancelada=True, cancelada_por=usuario, cancelada_em=agora,
+        motivo_cancelamento="Seleção cancelada automaticamente: processo de compra cancelado.",
+    )
+    status_anterior = p.status
+    p.status = p.Status.CANCELADO
+    p.cancelado_por = usuario
+    p.cancelado_em = agora
+    p.motivo_cancelamento = motivo
+    p.save(update_fields=["status", "cancelado_por", "cancelado_em", "motivo_cancelamento", "atualizado_em"])
+    registrar_evento(
+        p, "PROCESSO_CANCELADO", usuario, f"Processo {p.numero} cancelado: {motivo}",
+        {"status_anterior": status_anterior, "etapa": p.etapa_atual},
+    )
+    return p
 
 
 @transaction.atomic

@@ -1,0 +1,19 @@
+{% if processo.status == 'CANCELADO' %}
+  <div class="cp-note cp-note--danger" role="status" style="margin-bottom:12px">
+    <strong>Processo cancelado</strong>{% if processo.cancelado_em %} em {{ processo.cancelado_em|date:"d/m/Y H:i" }}{% endif %}{% if processo.cancelado_por %} por {{ processo.cancelado_por }}{% endif %}.
+    <br>Motivo: {{ processo.motivo_cancelamento|default:"Sem motivo registrado." }}
+  </div>
+{% elif pode_cancelar_processo and processo.status != 'REPROVADO' %}
+  <details class="cp-disclosure" style="margin-bottom:12px">
+    <summary>Cancelar processo</summary>
+    <form method="post" action="{% url 'compras:cancelar_processo' processo.pk %}" style="padding:12px" onsubmit="return confirm('Confirmar o cancelamento deste processo de compra? Esta ação não pode ser desfeita.');">
+      {% csrf_token %}
+      <p class="cp-muted">O processo sai das etapas ativas e o histórico é preservado. Se houver pedido ativo, cancele o pedido antes.</p>
+      <div class="cp-field">
+        <label for="motivo-cancelamento-processo">Motivo <span class="cp-required">*</span></label>
+        <textarea class="cp-input" id="motivo-cancelamento-processo" name="motivo" rows="3" required></textarea>
+      </div>
+      <button class="cp-btn cp-btn--danger" type="submit">Cancelar processo</button>
+    </form>
+  </details>
+{% endif %}

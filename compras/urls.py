@@ -70,6 +70,7 @@ urlpatterns = [
     path("processos/<int:pk>/cotacoes/<int:cotacao_id>/enviar-compatibilizacao/", views.acao_enviar_cotacao_compatibilizacao, name="enviar_cotacao_compatibilizacao"),
     path("processos/<int:pk>/cotacoes/<int:cotacao_id>/enviar-aprovacao/", views.acao_enviar_cotacao_aprovacao, name="enviar_cotacao_aprovacao"),
     path("processos/<int:pk>/cotacoes/<int:cotacao_id>/devolver-negociacao/", views.acao_devolver_cotacao_negociacao, name="devolver_cotacao_negociacao"),
+    path("processos/<int:pk>/cancelar/", views.acao_cancelar_processo, name="cancelar_processo"),
     path("processos/<int:pk>/retornar-etapa/", views.acao_retornar_etapa, name="retornar_etapa"),
     path("processos/<int:pk>/analise-tecnica/salvar/", views.acao_analise_tecnica_lote, name="analise_tecnica_lote"),
     path("processos/<int:pk>/compatibilizacao/aprovar-todos/", views.acao_aprovar_toda_compatibilizacao, name="aprovar_toda_compatibilizacao"),
